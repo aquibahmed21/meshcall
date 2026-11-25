@@ -29,6 +29,18 @@ export class WebRTCManager {
         .map((s) => ({ ...s, urls: (Array.isArray(s.urls) ? s.urls : [s.urls]).filter((u) => !/^turns?:/i.test(u)) }))
         .filter((s) => s.urls.length > 0);
     }
+    // Chrome throws InvalidAccessError if a TURN/TURNS server has an empty username or credential.
+    // Filter them out so a misconfigured server on the VPS doesn't prevent calls entirely.
+    const hasTurnUrl = (s: RTCIceServer) => (Array.isArray(s.urls) ? s.urls : [s.urls]).some((u) => /^turns?:/i.test(u));
+    const validServers = iceServers.filter((s) => {
+      if (!hasTurnUrl(s)) return true;
+      if (!s.username || !s.credential) {
+        log.warn('Dropping TURN server with missing username/credential – would throw InvalidAccessError');
+        return false;
+      }
+      return true;
+    });
+    iceServers = validServers;
     if (mode !== 'normal') log.warn(`ICE TEST MODE "${mode}" active – not the production connection flow`);
     return {
       iceServers,
