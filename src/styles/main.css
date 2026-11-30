@@ -3761,3 +3761,10 @@ html.in-pip .tile video { object-fit: cover !important; }
 /* Ring buttons: no box outline after a tap or on open (keyboard focus still shows a ring). */
 .round:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .round:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 4px; border-radius: 999px; }
+
+/* Incoming call: centred, icon-only actions, no focus box, no header title on screen. */
+.modal.incoming .modal-header { display: none; }
+.modal.incoming .modal-body { justify-items: center; }
+.incoming-actions { justify-content: center; }
+.incoming-actions .round:focus,
+.incoming-actions .round:focus-visible { outline: none; box-shadow: none; }

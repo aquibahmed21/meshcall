@@ -560,7 +560,10 @@ flowchart TD
 
 ## Push notifications
 
-MeshCall uses the **existing push backend `https://web-push-3zaz.onrender.com`**. Override it with `VITE_PUSH_SERVER_URL`; its code default is `PUSH_SERVER_URL` in `src/config.ts`. The frontend implements exactly its API:
+Two mechanisms, one per platform:
+
+- **Android app: Firebase Cloud Messaging (FCM).** The server sends a data-only push when a call, a live-stream ring or a direct message is addressed to a device with no open connection. It wakes the app and shows a notification with **Accept** / **Decline** (calls) or **Reply** (messages). See *Native app (Android)* below.
+- **Browser (PWA): Web Push** through the existing backend `https://web-push-3zaz.onrender.com`. Override it with `VITE_PUSH_SERVER_URL`; its code default is `PUSH_SERVER_URL` in `src/config.ts`. The frontend implements exactly its API:
 
 | Endpoint | Used for |
 |---|---|
@@ -668,22 +671,41 @@ payload delivered = { title, body, data }   data = incoming-call | chat-message 
 2. opens the conversation and highlights the message;
 3. closes the notification.
 
-### Backend changes required for targeted push (not implemented – the backend is not modified here)
+### Native app (Android)
 
-The current backend stores bare subscriptions and can only broadcast. Delivering calls and messages to *one* offline user needs:
+**Server (`02-express-server/modules/push.js`, `signaling.js`).** Each device sends its FCM token in the signaling join (`clientData.fcmToken`). When a message is published to a device's inbox and that inbox has no connected socket, the server sends a data-only FCM message (HTTP v1, high priority, 60 s TTL). Only these types are pushed:
 
-```text
-POST /subscribe   { subscription, deviceId }         associate a subscription with a MeshCall device (+ auth)
-POST /notify      { targetDeviceId, title, body, data }   deliver to that device's subscriptions only
-      data = { type:'incoming-call', callId, roomId, roomName, callerId, callerName, callType, timestamp, expiresAt }
-           | { type:'chat-message', messageId, senderId, senderName, text, roomId, roomName, timestamp }
-      → 202 {accepted:true} | 404 {error:'no subscription for device'} | 401/403
-```
+| Type | Sent when | Notification |
+|---|---|---|
+| `call` | `call-invite` (direct or group) | "<name> is calling" with Accept / Decline; rings for 45 s |
+| `live` | `live-started` or a ring `live-viewer-added` | "<name> is live" |
+| `message` | `direct-message` | sender name and text (first 120 characters) |
 
-- **Authentication:** the sender must be authenticated, for example with a JWT (same server), and rate-limited, so nobody can push to arbitrary devices.
-- **Response:** `/notify` should also return whether the device has a subscription, so the UI can show *push enabled* reliably.
-- **Frontend change:** a `PushBackend` adapter with `capabilities.targetedDelivery = true`. `sendToUser`, the call dialog and messaging then work without other changes.
-- **Current frontend behaviour:** because the backend does not have this, the frontend shows no "push enabled" badge (it is not reliably known) and returns `'unsupported'` from `sendToUser`.
+Repeated ringing invites are de-duplicated per call and device for 30 s. Tokens that FCM reports as unregistered are removed.
+
+**Phone (`MeshFirebaseService.java`, `NotificationHelper.java`).** The service shows the notification on the existing channels. Taps are handed to the web app with `consumeLaunchAction`; a tap that arrives before the app is listening is kept until it is read. Accepting from a notification answers the call without a second tap, and a second delivery of the same tap is a no-op.
+
+**Setup.** Put the Firebase Android config at `android/app/google-services.json` (git-ignored). The server needs the Firebase service account key, at `FCM_SERVICE_ACCOUNT_FILE` or `<DATA_DIR>/voip/fcm-service-account.json`. Without it pushes are disabled and the server says so once in its log.
+
+**Known limits.**
+- Android stops push delivery to an app that was **force-stopped** from system settings until the user opens it again. Swiping the app out of Recents does not do this.
+- **Decline from a notification while the app is closed** does not reach the caller: nothing wakes the app to send the reject, so the caller rings until its timeout. Declining inside the open app works.
+- Message text goes through Google's servers in transit. The preview can be reduced to "New message" if needed.
+- Missed calls are not queued for later. A call that is not answered while the phone is closed is only visible as the push and the caller's timeout.
+
+### Background behaviour and battery (Android)
+
+- The foreground service and its headless WebView run **only during a call**, or when the user turns on background connection (off by default). Nothing restarts the app at boot or on an alarm.
+- When the app is hidden and no call is running, the web app **closes its signaling socket**. The server then sees the phone as offline and pushes instead. The socket reconnects when the app is shown again.
+- Swiping the app away from Recents ends the service unless a call is active.
+
+### Local network (Android 17 and later)
+
+Android 17 drops LAN traffic for an app unless its `ACCESS_LOCAL_NETWORK` app-op is allowed. Without it, peers on the same Wi-Fi cannot connect and calls fail. MeshCall requests the permission on launch, shows its state in *Settings → Device → App permissions*, and shows a warning when a call fails because it is off.
+
+### Web Push (browser) backend requirements
+
+Targeted Web Push to one offline browser user still needs the backend to associate subscriptions with a device and to deliver to that device only, authenticated and rate-limited. Until then the browser build shows no "push enabled" badge and `sendToUser` returns `'unsupported'`.
 
 ## Data usage and bandwidth monitoring
 
@@ -807,6 +829,10 @@ Open the **Diagnostics** panel with the chart icon in the top bar.
 
 A **Retry direct P2P** button forces an ICE restart for that peer.
 
+### Live connection path in the call header
+
+During a connected call the header shows a small pill: **P2P** (direct, host to host or peer-reflexive), **STUN** (through a public address) or **TURN** (relayed). Hover or long-press it for the full path. The same information is in each participant's tile and in *Diagnostics*.
+
 ### Exact connection path per participant
 
 The path is read from `RTCPeerConnection.getStats()` of each peer connection, **never inferred from the configured ICE servers**:
@@ -874,6 +900,7 @@ Results use `IceServerTestResult` (`src/webrtc/IceServerProbe.ts`). Normal calls
 | `VITE_RELAY_UPGRADE_PROBE_MS` | if > 0, periodically ICE-restart peers on relay to re-probe direct P2P |
 | `VITE_PUSH_SERVER_URL`, `VITE_VAPID_PUBLIC_KEY` | Web Push relay |
 | `VITE_LOG_LEVEL` | `ERROR` / `WARN` / `INFO` / `DEBUG` |
+| `android/app/google-services.json` | Firebase config for the Android app (not committed; see *Native app*) |
 
 > ⚠️ **`VITE_*` variables are compiled into the JavaScript bundle and are public.** Anyone who opens the page can read the TURN username and credential. The values in `.env.example` are **development** credentials. In production, issue **short-lived TURN credentials** from a backend (the TURN REST API / coturn `use-auth-secret` HMAC scheme) and fetch them at runtime.
 

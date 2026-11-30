@@ -310,6 +310,7 @@ function selfPreview(app: AppContext): { el: HTMLElement; update: () => void; di
 }
 
 export function openIncomingCall(app: AppContext, call: CallState): Modal {
+  // The title is kept for screen readers (aria-label) and hidden on screen by the .incoming style.
   const m = new Modal(call.kind === 'group' ? 'Group call invitation' : `Incoming ${call.media} call`, { dismissible: false, className: 'incoming' });
   const who = call.remoteUser?.name ?? 'Someone';
   m.setContent(
@@ -318,8 +319,8 @@ export function openIncomingCall(app: AppContext, call: CallState): Modal {
     h(
       'div',
       { class: 'incoming-actions' },
-      h('button', { class: 'round danger', 'aria-label': 'Decline', onclick: () => app.calls.rejectIncoming() }, h('span', { html: icons.hangup }), h('span', {}, 'Decline')),
-      h('button', { class: 'round success', 'aria-label': 'Accept', onclick: () => void app.calls.acceptIncoming() }, h('span', { html: call.media === 'video' ? icons.cam : icons.phone }), h('span', {}, 'Accept')),
+      h('button', { class: 'round danger', 'aria-label': 'Decline', onclick: () => app.calls.rejectIncoming() }, h('span', { html: icons.hangup })),
+      h('button', { class: 'round success', 'aria-label': 'Accept', onclick: () => void app.calls.acceptIncoming() }, h('span', { html: call.media === 'video' ? icons.cam : icons.phone })),
     ),
   );
   return m.open();
