@@ -197,5 +197,24 @@ export async function resolveIceServers(serverUrl: string): Promise<void> {
     const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
     return urls.some((u) => u.startsWith('turn:') || u.startsWith('turns:'));
   });
+  CONFIG.hasStun = servers.some((s) => {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return urls.some((u) => u.startsWith('stun:'));
+  });
   log.info('ICE servers loaded from VPS:', servers.map((s) => (Array.isArray(s.urls) ? s.urls[0] : s.urls)));
+}
+
+/**
+ * Periodically re-fetch ICE servers from the VPS to pick up config changes without restart.
+ * Applies changes immediately to CONFIG — new RTCPeerConnections created after the update
+ * will use the refreshed config. Existing calls are not affected.
+ * Returns a stop function to cancel the polling.
+ */
+export function startIceServerPolling(getServerUrl: () => string, intervalMs = 300_000): () => void {
+  const timer = setInterval(() => {
+    const url = getServerUrl();
+    if (!url) return;
+    resolveIceServers(url).catch((err) => log.warn('ICE server poll failed:', err));
+  }, intervalMs);
+  return () => clearInterval(timer);
 }

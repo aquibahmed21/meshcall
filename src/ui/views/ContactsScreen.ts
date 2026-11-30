@@ -318,15 +318,17 @@ export class ContactsScreen {
               h('span', { class: 'user-last' }, c.phone),
             ),
             h('button', {
-              class: 'btn small primary',
               type: 'button',
+              class: 'icon-btn accent tiny',
+              title: 'Message',
+              'aria-label': 'Message',
               onclick: (e: Event) => {
                 e.stopPropagation();
                 if (!this.opts.contacts.has(c.phone)) this.opts.contacts.add(c.phone, c.name);
                 this.opts.onMessage(c);
                 close();
               },
-            }, 'Message'),
+            }, h('span', { html: icons.chat })),
           );
         })
       : [h('li', { class: 'cs-disc-empty' }, 'None of your device contacts are on MeshCall yet.')];
@@ -351,19 +353,21 @@ export class ContactsScreen {
     if (q) {
       items = this.searchResults;
     } else {
-      // Main list: only contacts with call/message history, sorted most-recent first.
+      // Main list: every saved contact. Contacts with call/message history come first (most recent
+      // first); the rest follow alphabetically. History is matched by deviceId, so hiding contacts
+      // without history made the list depend on presence timing.
       type WithTs = { contact: Contact; ts: number };
       const withTs: WithTs[] = [];
-      const all = this.opts.contacts.contacts;
-      console.log(`[CS] renderList: total contacts=${all.length} q="${q}"`);
-      for (const c of all) {
+      const noHistory: Contact[] = [];
+      for (const c of this.opts.contacts.contacts) {
         const a = this.lastActivity(c.phone);
-        console.log(`[CS]   ${c.name}(${c.phone}) deviceId=${c.deviceId ?? 'none'} activity=${a ? a.text : 'null'}`);
         if (a) withTs.push({ contact: c, ts: a.ts });
+        else noHistory.push(c);
       }
       withTs.sort((a, b) => b.ts - a.ts);
-      items = withTs.map(x => x.contact);
-      console.log(`[CS] renderList: showing ${items.length} rows`);
+      noHistory.sort((a, b) => a.name.localeCompare(b.name));
+      console.log(`[CS] renderList: total contacts=${this.opts.contacts.contacts.length} with history=${withTs.length}`);
+      items = [...withTs.map(x => x.contact), ...noHistory];
     }
 
     const online = items.filter(c => this.isOnline(c.phone)).length;

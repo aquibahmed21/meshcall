@@ -1,6 +1,11 @@
 package com.meshcall.app;
 
 import android.Manifest;
+import com.google.firebase.messaging.FirebaseMessaging;
+import android.app.AppOpsManager;
+import android.content.SharedPreferences;
+import android.os.Process;
+import java.util.UUID;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -212,7 +217,11 @@ public class MeshCallPlugin extends Plugin {
     @PluginMethod
     public void startService(PluginCall call) {
         try {
-            CallService.start(getContext(), call.getBoolean("inCall", false), call.getBoolean("video", false), call.getString("text"));
+            boolean inCall = call.getBoolean("inCall", false);
+            boolean keep = call.getBoolean("keepAlive", false);
+            // Idle: stop the service (a plain stop, never a foreground start, which Android would require us to promote).
+            if (!inCall && !keep) CallService.stop(getContext());
+            else CallService.start(getContext(), inCall, call.getBoolean("video", false), call.getString("text"), keep);
             call.resolve();
         } catch (RuntimeException e) {
             call.reject("Could not start the background service: " + e.getMessage());
@@ -595,6 +604,66 @@ public class MeshCallPlugin extends Plugin {
             }
         }
         call.resolve();
+    }
+
+    /** Stable per-install id. Kept in SharedPreferences (not WebView storage), so copied web data gets a new id. */
+    @PluginMethod
+    public void installId(PluginCall call) {
+        SharedPreferences p = getContext().getSharedPreferences("meshcall_install", Context.MODE_PRIVATE);
+        String id = p.getString("install_id", null);
+        if (id == null) {
+            // First run of this build: keep the id the web app already uses (so existing history stays linked),
+            // otherwise make a new one.
+            String seed = call.getString("seed", "");
+            id = seed != null && seed.matches("[0-9a-fA-F-]{36}") ? seed : UUID.randomUUID().toString();
+            p.edit().putString("install_id", id).apply();
+        }
+        JSObject r = new JSObject();
+        r.put("id", id);
+        call.resolve(r);
+    }
+
+    /**
+     * Android 17+ gates LAN traffic per app with the ACCESS_LOCAL_NETWORK app-op. When it is ignored, WebRTC
+     * host candidates never reach the other phone. Reports the op's effective mode.
+     */
+    @PluginMethod
+    public void localNetworkAllowed(PluginCall call) {
+        boolean allowed = true;
+        if (Build.VERSION.SDK_INT >= 37) {
+            AppOpsManager ops = (AppOpsManager) getContext().getSystemService(Context.APP_OPS_SERVICE);
+            int mode = ops.unsafeCheckOpNoThrow("android:access_local_network", Process.myUid(), getContext().getPackageName());
+            allowed = mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT;
+        }
+        JSObject r = new JSObject();
+        r.put("allowed", allowed);
+        call.resolve(r);
+    }
+
+    /** Asks for the local-network permission again (Android 17+). The system may show a prompt. */
+    @PluginMethod
+    public void requestLocalNetwork(PluginCall call) {
+        if (getActivity() != null && Build.VERSION.SDK_INT >= 37) {
+            getActivity().requestPermissions(new String[] { "android.permission.ACCESS_LOCAL_NETWORK" }, 4217);
+        }
+        call.resolve();
+    }
+
+    /** This install's FCM token (empty if Google Play services or Firebase is unavailable). */
+    @PluginMethod
+    public void pushToken(PluginCall call) {
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                JSObject r = new JSObject();
+                String token = task.isSuccessful() && task.getResult() != null ? task.getResult() : MeshFirebaseService.storedToken(getContext());
+                r.put("token", token == null ? "" : token);
+                call.resolve(r);
+            });
+        } catch (Exception e) {
+            JSObject r = new JSObject();
+            r.put("token", MeshFirebaseService.storedToken(getContext()));
+            call.resolve(r);
+        }
     }
 
     @PluginMethod

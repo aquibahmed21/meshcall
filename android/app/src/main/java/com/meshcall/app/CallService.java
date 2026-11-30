@@ -30,6 +30,8 @@ public class CallService extends Service {
     static final String EXTRA_IN_CALL = "inCall";
     static final String EXTRA_VIDEO = "video";
     static final String EXTRA_TEXT = "text";
+    /** True when the user chose to stay connected in the background (costs battery). */
+    static final String EXTRA_KEEP = "keep";
     static final int NOTIFICATION_ID = 1001;
 
     private static boolean running = false;
@@ -46,14 +48,13 @@ public class CallService extends Service {
         return running;
     }
 
-    static void start(Context ctx, boolean inCall, boolean video, String text) {
+    static void start(Context ctx, boolean inCall, boolean video, String text, boolean keep) {
         Intent i = new Intent(ctx, CallService.class).setAction(ACTION_UPDATE)
-            .putExtra(EXTRA_IN_CALL, inCall).putExtra(EXTRA_VIDEO, video).putExtra(EXTRA_TEXT, text);
+            .putExtra(EXTRA_IN_CALL, inCall).putExtra(EXTRA_VIDEO, video).putExtra(EXTRA_TEXT, text).putExtra(EXTRA_KEEP, keep);
         ContextCompat.startForegroundService(ctx, i);
     }
 
     static void stop(Context ctx) {
-        KeepAlive.setWanted(ctx, false);
         ctx.stopService(new Intent(ctx, CallService.class));
     }
 
@@ -65,23 +66,28 @@ public class CallService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            KeepAlive.setWanted(this, false); // an explicit stop must stay stopped
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
         }
         boolean inCall = intent != null && intent.getBooleanExtra(EXTRA_IN_CALL, false);
         boolean video = intent != null && intent.getBooleanExtra(EXTRA_VIDEO, false);
+        boolean keep = intent != null && intent.getBooleanExtra(EXTRA_KEEP, false);
         String text = intent != null ? intent.getStringExtra(EXTRA_TEXT) : null;
+        // Battery: the service (its headless WebView and socket) runs only during a call, or when the user
+        // chose to stay connected in the background. Otherwise an FCM push wakes the app when needed.
+        if (!inCall && !keep) {
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         promote(inCall, video, text);
         acquireLocks();
         running = true;
         instance = this;
         syncHeadless();
         startExternalWatch();
-        KeepAlive.setWanted(this, true);
-        KeepAlive.schedule(this, KeepAlive.HEARTBEAT_MS);
-        return START_STICKY; // Android restarts the service (intent == null) if the process is killed
+        return inCall ? START_STICKY : START_NOT_STICKY;
     }
 
     private void promote(boolean inCall, boolean video, String text) {
@@ -169,9 +175,9 @@ public class CallService extends Service {
         // Swiping MeshCall away from Recents must not end the service: keep listening headless.
         super.onTaskRemoved(rootIntent);
         activityAlive = false;
-        syncHeadless();
-        KeepAlive.schedule(this, 1500); // some builds kill the process right after this – come back
-
+        // Only a live call keeps running without the screen; otherwise nothing should stay alive.
+        if (inCallNow) syncHeadless();
+        else stopSelf();
     }
 
     // ── operator / WhatsApp-style calls ─────────────────────────────────────
@@ -202,7 +208,6 @@ public class CallService extends Service {
         extHandler.removeCallbacks(extTick);
         extWatching = false;
         running = false;
-        KeepAlive.schedule(this, 2000); // killed or destroyed without an explicit stop → restart
         if (instance == this) instance = null;
         HeadlessHost.stop();
         try {

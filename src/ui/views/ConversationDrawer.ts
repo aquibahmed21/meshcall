@@ -604,7 +604,7 @@ export class ConversationDrawer {
             m.edited && !m.deleted ? h('span', { class: 'msg-edited' }, 'edited') : null,
             h('time', {}, time(m.timestamp)),
             tick ? h('span', { class: `msg-tick ${m.status}`, title: m.statusDetail || tick.label, 'aria-label': tick.label }, tick.icon) : null,
-            retry ? h('button', { class: 'link-btn', type: 'button', onclick: () => this.app.dms.retry(m.messageId) }, 'Retry') : null,
+            retry ? h('button', { class: 'icon-btn tiny', type: 'button', title: 'Retry', 'aria-label': 'Retry', html: icons.refresh, onclick: () => this.app.dms.retry(m.messageId) }) : null,
           ),
         ),
         reactions.length

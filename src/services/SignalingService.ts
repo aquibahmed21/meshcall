@@ -1,3 +1,4 @@
+import { currentPushToken } from '../push/fcmToken';
 import { io, type Socket } from 'socket.io-client';
 import { Backoff, BoundedSet, Timer } from '../core/async';
 import { Emitter } from '../core/emitter';
@@ -23,6 +24,8 @@ export interface ClientData {
   name: string;
   phone: string;
   sessionId: string;
+  /** FCM token (native app only) so the server can push when this app is closed. */
+  fcmToken?: string;
 }
 
 export interface Member {
@@ -84,6 +87,8 @@ export const meshRoom = (callId: string) => `mesh-${callId}`;
  *  - Incoming messages are validated, filtered to this device/session, and de-duplicated.
  */
 export class SignalingService {
+  /** Closed on purpose while the app is in the background (see suspend()). */
+  private suspended = false;
   readonly events = new Emitter<{
     status: SignalingStatus;
     message: { msg: SignalingMessage; room: string };
@@ -151,6 +156,27 @@ export class SignalingService {
     await this.connect();
   }
 
+  /**
+   * App in the background with no call: close the socket. The server then sees the device as offline and
+   * sends a push instead. Nothing reconnects until resume() is called.
+   */
+  suspend(): void {
+    if (this.stopped || this.suspended) return;
+    this.suspended = true;
+    log.info('Signaling suspended (app in background)');
+    this.generation++;
+    this.retryTimer.clear();
+    this.closeSocket();
+    this.setStatus('idle');
+  }
+
+  resume(): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    log.info('Signaling resumed (app visible)');
+    this.reconnectNow('app visible');
+  }
+
   stop(): void {
     this.stopped = true;
     window.removeEventListener('online', this.onOnline);
@@ -199,7 +225,7 @@ export class SignalingService {
 
   /** Force a fresh connection (e.g. after network change / dead socket). */
   reconnectNow(reason: string): void {
-    if (this.stopped) return;
+    if (this.stopped || this.suspended) return;
     log.info(`Re-creating signaling connection (${reason})`);
     this.generation++;
     this.closeSocket();
@@ -259,7 +285,7 @@ export class SignalingService {
 
   private async connect(): Promise<void> {
     const gen = ++this.generation;
-    if (gen !== this.generation || this.stopped) return;
+    if (gen !== this.generation || this.stopped || this.suspended) return;
 
     this.setStatus(this.everConnected ? 'reconnecting' : 'connecting');
 
@@ -349,7 +375,7 @@ export class SignalingService {
   }
 
   private scheduleRetry(gen: number): void {
-    if (this.stopped) return;
+    if (this.stopped || this.suspended) return;
     const delay = this.backoff.next();
     log.info(`Retrying signaling in ${Math.round(delay / 1000)} s`);
     this.retryTimer.start(delay, () => {
@@ -376,6 +402,7 @@ export class SignalingService {
       name: this.identity.displayName,
       phone: this.identity.phone,
       sessionId: this.identity.sessionId,
+      fcmToken: currentPushToken() || undefined,
     };
     this.socket.emit('join_room', { room: name, clientData }, (ack: { ok: boolean }) => {
       if (gen !== this.generation || this.rooms.get(name) !== entry) return;

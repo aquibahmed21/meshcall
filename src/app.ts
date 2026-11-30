@@ -111,14 +111,22 @@ export async function startApp(app: AppContext): Promise<void> {
       const live = !!s && (s.status === 'connecting' || s.status === 'connected' || s.status === 'reconnecting');
       void native.setCallAudio(live, s?.media === 'video');
       native.setPipEligible(live && s?.media === 'video');
-      if (!app.push.wantsBackground) return;
+      // Always report: a call must keep the process alive; idle only when the user opted in to background connection.
       void native.updateService(
         live
-          ? { inCall: true, video: s!.media === 'video', text: s!.remoteUser?.name ? `Call with ${s!.remoteUser.name}` : s!.title ?? 'Call in progress' }
-          : { inCall: false, video: false },
+          ? { inCall: true, video: s!.media === 'video', keepAlive: app.push.wantsBackground, text: s!.remoteUser?.name ? `Call with ${s!.remoteUser.name}` : s!.title ?? 'Call in progress' }
+          : { inCall: false, video: false, keepAlive: app.push.wantsBackground },
       );
+      // Idle and hidden: drop the socket so the server sees this phone as offline and sends a push.
+      if (!live && document.visibilityState === 'hidden' && !app.push.wantsBackground) app.signaling.suspend();
     });
   }
+  // Background without a call: close the socket (battery). Foreground again: reconnect and rejoin.
+  document.addEventListener('visibilitychange', () => {
+    const busy = !!app.calls.state && !isTerminal(app.calls.state.status);
+    if (document.visibilityState === 'visible') app.signaling.resume();
+    else if (!busy && !app.push.wantsBackground) app.signaling.suspend();
+  });
   // Advertise "reachable while closed" only if the backend can deliver to THIS device.
   app.push.events.on('status', () => app.presence.setPushEnabled(app.push.canTarget));
   const registration = await app.pwa.register();

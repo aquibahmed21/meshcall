@@ -71,6 +71,18 @@ public class MainActivity extends BridgeActivity {
         // Hardware volume keys always control the MEDIA volume, which is what call audio plays on.
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         handleNotificationIntent(getIntent(), true);
+        requestLocalNetworkAccess();
+    }
+
+    private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
+
+    /**
+     * Android 17+ silently drops LAN packets from an app whose ACCESS_LOCAL_NETWORK op is ignored,
+     * so WebRTC host/peer candidates never reach the other phone. Ask for it on every launch.
+     */
+    private void requestLocalNetworkAccess() {
+        if (Build.VERSION.SDK_INT < 37) return;
+        requestPermissions(new String[]{LOCAL_NETWORK}, 4217);
     }
 
     @Override
@@ -79,10 +91,8 @@ public class MainActivity extends BridgeActivity {
         super.onDestroy();
         if (!isChangingConfigurations()) {
             CallService.activityAlive = false;
-            KeepAlive.schedule(this, 3000);
-            // The screen is gone (Recents cleared): keep the connection alive without it.
+            // The screen is gone: only a live call keeps running without it (see CallService).
             if (CallService.isRunning()) CallService.syncHeadless();
-            else CallService.start(getApplicationContext(), false, false, null);
         }
     }
 

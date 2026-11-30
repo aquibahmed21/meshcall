@@ -95,6 +95,8 @@ export class CallView {
   private disposer = new Disposer();
   private title = h('div', { class: 'call-title' });
   private status = h('span', { class: 'call-status' });
+  /** Live connection path (P2P / STUN / TURN) of the first connected peer. */
+  private pathBadge = h('span', { class: 'path-pill', hidden: true });
   private timer = h('span', { class: 'call-timer' });
   private usage = h('span', { class: 'call-usage', title: 'Data used in this call' });
   private overlay = h('div', { class: 'call-overlay', hidden: true });
@@ -150,7 +152,7 @@ export class CallView {
     this.el = h(
       'section',
       { class: 'call', 'aria-live': 'polite' },
-      h('header', { class: 'call-header' }, back, h('div', { class: 'call-heading' }, this.title, h('div', { class: 'call-meta' }, this.status, this.timer, this.usage))),
+      h('header', { class: 'call-header' }, back, h('div', { class: 'call-heading' }, this.title, h('div', { class: 'call-meta' }, this.status, this.pathBadge, this.timer, this.usage))),
       h('div', { class: 'call-body' }, h('div', { class: 'call-main' }, this.grid.el, this.overlay, this.audioUnlock), this.panel),
       h('div', { class: 'controls-wrap' }, this.moreMenu, this.layoutMenu, this.controls),
     );
@@ -375,6 +377,16 @@ export class CallView {
       c.kind === 'live' ? `🔴 ${c.title ?? 'Live stream'}` : c.kind === 'group' ? (c.title ?? 'Group call') : (c.remoteUser?.name ?? 'Call');
     this.status.textContent = c.statusDetail && c.status !== 'connected' ? `${STATUS_LABEL[c.status]} · ${c.statusDetail}` : c.statusDetail ?? STATUS_LABEL[c.status];
     this.status.dataset.status = c.status;
+    const connected = [...c.participants.values()].map((p) => p.peer).find((p) => p?.connectionState === 'connected' && p.selectedPath);
+    if (connected?.selectedPath) {
+      this.pathBadge.hidden = false;
+      const short = { p2p: 'P2P', stun: 'STUN', turn: 'TURN' }[connected.selectedPath.connectionPath] ?? 'Connected';
+      this.pathBadge.textContent = short;
+      this.pathBadge.title = connected.selectedPath.pathLabel;
+      this.pathBadge.dataset.type = connected.selectedPath.connectionPath;
+    } else {
+      this.pathBadge.hidden = true;
+    }
     this.renderTimer();
     this.renderOverlay(c);
     const auto = this.autoHideActive();

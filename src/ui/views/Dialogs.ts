@@ -325,19 +325,21 @@ export function openIncomingCall(app: AppContext, call: CallState): Modal {
   return m.open();
 }
 
-export function openGroupCall(app: AppContext): Modal {
-  const m = new Modal('New group call');
-  const users = app.presence.contacts();
+/** Checklist of people (one row style for every "pick people" dialog). */
+type Person = ReturnType<AppContext['presence']['contacts']>[number];
+function userChecklist(
+  people: Person[],
+  max: number,
+  rowState: (u: Person) => { disabled: boolean; note: string },
+  onChange: (chosen: Set<string>) => void,
+): { el: HTMLElement; chosen: Set<string> } {
   const chosen = new Set<string>();
-  let media: MediaKind = 'video';
-  const name = h('input', { type: 'text', placeholder: 'Group name (optional)', maxlength: 40 });
-  const start = h('button', { class: 'btn primary', disabled: true }, 'Start call');
-  const max = app.config.mesh.maxParticipants - 1;
-  const list = h(
+  const el = h(
     'ul',
     { class: 'pick-list' },
-    ...users.map((u) => {
-      const cb = h('input', { type: 'checkbox', disabled: u.status !== 'online' && !u.pushEnabled });
+    ...people.map((u) => {
+      const row = rowState(u);
+      const cb = h('input', { type: 'checkbox', disabled: row.disabled, 'data-user': u.deviceId });
       cb.addEventListener('change', () => {
         if (cb.checked && chosen.size >= max) {
           cb.checked = false;
@@ -345,21 +347,37 @@ export function openGroupCall(app: AppContext): Modal {
         }
         if (cb.checked) chosen.add(u.deviceId);
         else chosen.delete(u.deviceId);
-        start.disabled = chosen.size === 0;
+        onChange(chosen);
       });
-      return h('li', {}, h('label', {}, cb, h('span', { class: `dot ${u.status === 'online' && u.away ? 'away' : u.status}` }), h('span', { class: 'grow' }, u.name), h('small', {}, u.busy ? 'in a call' : u.status)));
+      return h('li', {}, h('label', {}, cb, h('span', { class: `dot ${u.status === 'online' && u.away ? 'away' : u.status}` }), h('span', { class: 'grow' }, u.name), h('small', {}, row.note)));
     }),
+  );
+  return { el, chosen };
+}
+
+export function openGroupCall(app: AppContext): Modal {
+  const m = new Modal('New group call');
+  const users = app.presence.contacts();
+  let media: MediaKind = 'video';
+  const name = h('input', { type: 'text', placeholder: 'Group name (optional)', maxlength: 40 });
+  const start = h('button', { class: 'btn primary', disabled: true }, 'Start call');
+  const max = app.config.mesh.maxParticipants - 1;
+  const picks = userChecklist(
+    users,
+    max,
+    (u) => ({ disabled: u.status !== 'online' && !u.pushEnabled, note: u.busy ? 'in a call' : u.status }),
+    (chosen) => (start.disabled = chosen.size === 0),
   );
   const mediaSel = select<MediaKind>([['video', 'Video'], ['audio', 'Audio only']], media, (v) => (media = v));
   start.addEventListener('click', () => {
     m.close();
-    void app.groups.create([...chosen], media, name.value.trim());
+    void app.groups.create([...picks.chosen], media, name.value.trim());
   });
   m.setContent(
     field('Name', name),
     field('Media', mediaSel),
     h('p', { class: 'hint' }, `Mesh topology: up to ${app.config.mesh.maxParticipants} people. Each participant uploads one stream per other participant.`),
-    users.length ? list : h('p', { class: 'hint' }, 'Nobody else has been seen yet. Open the app on another device.'),
+    users.length ? picks.el : h('p', { class: 'hint' }, 'Nobody else has been seen yet. Open the app on another device.'),
     h('div', { class: 'modal-actions' }, start),
   );
   return m.open();
@@ -371,40 +389,29 @@ export function openAddParticipants(app: AppContext): Modal {
   const m = new Modal(c?.kind === 'direct' ? 'Add participants' : 'Add to call');
   const inCall = new Set([...(c?.participants.keys() ?? []), ...app.calls.pendingInviteIds]);
   const users = app.presence.contacts().filter((u) => !inCall.has(u.deviceId));
-  const chosen = new Set<string>();
   const add = h('button', { class: 'btn primary', disabled: true }, 'Add to Call');
   const max = app.config.mesh.maxParticipants - 1 - (c?.participants.size ?? 0) - app.calls.pendingInviteIds.length;
+  const picks = userChecklist(
+    users,
+    max,
+    (u) => {
+      const reachable = u.status === 'online' || u.pushEnabled;
+      return { disabled: !reachable, note: u.busy ? 'in another call' : reachable ? u.status : 'offline' };
+    },
+    (chosen) => {
+      add.disabled = chosen.size === 0;
+      add.textContent = chosen.size > 1 ? `Add ${chosen.size} to Call` : 'Add to Call';
+    },
+  );
   add.addEventListener('click', () => {
-    const invited = app.calls.addParticipants([...chosen]);
+    const invited = app.calls.addParticipants([...picks.chosen]);
     if (invited.length) m.close();
   });
   m.setContent(
     ...nodes(
       c?.kind === 'direct' ? h('p', { class: 'hint' }, 'This 1:1 call becomes a group call. Your current connection stays up – only new connections are set up for the people you add.') : null,
       users.length && max > 0
-        ? h(
-            'ul',
-            { class: 'pick-list' },
-            ...users.map((u) => {
-              const reachable = u.status === 'online' || u.pushEnabled;
-              const cb = h('input', { type: 'checkbox', disabled: !reachable, 'data-user': u.deviceId });
-              cb.addEventListener('change', () => {
-                if (cb.checked && chosen.size >= max) {
-                  cb.checked = false;
-                  return;
-                }
-                if (cb.checked) chosen.add(u.deviceId);
-                else chosen.delete(u.deviceId);
-                add.disabled = chosen.size === 0;
-                add.textContent = chosen.size > 1 ? `Add ${chosen.size} to Call` : 'Add to Call';
-              });
-              return h(
-                'li',
-                {},
-                h('label', {}, cb, h('span', { class: `dot ${u.status === 'online' && u.away ? 'away' : u.status}` }), h('span', { class: 'grow' }, u.name), h('small', {}, u.busy ? 'in another call' : reachable ? u.status : 'offline')),
-              );
-            }),
-          )
+        ? picks.el
         : h('p', { class: 'hint' }, max <= 0 ? `The call is full (mesh limit ${app.config.mesh.maxParticipants}).` : 'Nobody else is available in this room.'),
       h('p', { class: 'hint' }, `Mesh: every participant sends a separate stream to every other participant (max ${app.config.mesh.maxParticipants}).`),
       h('div', { class: 'modal-actions' }, add),
@@ -413,6 +420,7 @@ export function openAddParticipants(app: AppContext): Modal {
   return m.open();
 }
 
+/** Multi-select of room users: used to add people to a 1:1 (→ group) or group call. */
 /** Everyone / Selected members + room-user checklist (Go live & Manage audience). */
 function audiencePicker(
   app: AppContext,
@@ -459,77 +467,62 @@ function audiencePicker(
   return { el, state };
 }
 
-export function openGoLive(app: AppContext): Modal {
-  const m = new Modal('Go live', { className: 'wide-sm' });
-  const title = h('input', { type: 'text', placeholder: `${app.identity.displayName}'s stream`, maxlength: 60 });
-  const start = h('button', { class: 'btn primary' }, 'Start Live Stream');
-  const picker = audiencePicker(app, 'everyone', new Set(), () => {
-    start.disabled = picker.state.mode === 'selected' && picker.state.ids.size === 0;
-  });
-  start.addEventListener('click', () => {
-    m.close();
-    void app.live.goLive(title.value.trim(), { mode: picker.state.mode, viewerIds: [...picker.state.ids] });
-  });
-  m.setContent(
-    field('Title', title),
-    picker.el,
-    h(
-      'div',
-      { class: 'notice' },
-      h('strong', {}, 'Mesh streaming limits. '),
-      `Every viewer receives a separate copy of your stream straight from your device, so your upload is roughly bitrate × viewers (e.g. 8 viewers × 1 Mbps ≈ 8 Mbps up). Viewers are capped at ${app.config.mesh.maxLiveViewers}. There is no media server.`,
-    ),
-    h('div', { class: 'modal-actions' }, start),
-  );
-  return m.open();
-}
-
-/** Open invite: a drop-in group call the invited people can join/leave until it is ended. */
-export function openStartInvite(app: AppContext): Modal {
-  const m = new Modal('Start invite', { className: 'wide-sm' });
-  const title = h('input', { type: 'text', placeholder: `${app.identity.displayName}'s invite`, maxlength: 60 });
-  const media = select<MediaKind>([['video', 'Video call'], ['audio', 'Audio call']], 'video', () => undefined);
-  const start = h('button', { class: 'btn primary' }, 'Start invite');
+/** One dialog for every "choose who sees it" flow: go live, start an invite, or change a live audience. */
+type BroadcastKind = 'live' | 'invite' | 'audience';
+function openBroadcast(app: AppContext, kind: BroadcastKind): Modal | null {
+  const st = app.live.state;
+  if (kind === 'audience' && !st?.streamId) return null;
+  const titles: Record<BroadcastKind, string> = { live: 'Go live', invite: 'Start invite', audience: 'Manage audience' };
+  const actionLabel: Record<BroadcastKind, string> = { live: 'Start live stream', invite: 'Start invite', audience: 'Update audience' };
+  const m = new Modal(titles[kind], { className: 'wide-sm' });
+  const title = kind === 'audience' ? null : h('input', { type: 'text', placeholder: `${app.identity.displayName}'s ${kind === 'live' ? 'stream' : 'invite'}`, maxlength: 60 });
+  const media = kind === 'invite' ? select<MediaKind>([['video', 'Video call'], ['audio', 'Audio call']], 'video', () => undefined) : null;
+  const action = h('button', { class: 'btn primary' }, actionLabel[kind]);
   const picker = audiencePicker(
     app,
-    'everyone',
-    new Set(),
-    () => {
-      start.disabled = picker.state.mode === 'selected' && picker.state.ids.size === 0;
-    },
-    { legend: 'Who is invited?', everyone: 'Anyone in this room can join', selected: 'Only the people you pick can join' },
+    kind === 'audience' ? st!.audienceMode : 'everyone',
+    kind === 'audience' ? st!.selectedViewerIds : new Set(),
+    () => (action.disabled = picker.state.mode === 'selected' && picker.state.ids.size === 0),
+    kind === 'invite' ? { legend: 'Who is invited?', everyone: 'Anyone in this room can join', selected: 'Only the people you pick can join' } : undefined,
   );
-  start.addEventListener('click', () => {
+  action.addEventListener('click', () => {
+    const audience = { mode: picker.state.mode, ids: [...picker.state.ids] };
+    if (kind === 'audience') {
+      app.live.updateAudience(audience.mode, audience.ids);
+    } else if (kind === 'live') {
+      void app.live.goLive(title!.value.trim(), { mode: audience.mode, viewerIds: audience.ids });
+    } else {
+      void app.invites.startInvite(title!.value, media!.value as MediaKind, audience);
+    }
     m.close();
-    void app.invites.startInvite(title.value, media.value as MediaKind, { mode: picker.state.mode, ids: [...picker.state.ids] });
   });
+  const notice =
+    kind === 'live'
+      ? h(
+          'div',
+          { class: 'notice' },
+          h('strong', {}, 'Mesh streaming limits. '),
+          `Every viewer receives a separate copy of your stream straight from your device, so your upload is roughly bitrate × viewers (e.g. 8 viewers × 1 Mbps ≈ 8 Mbps up). Viewers are capped at ${app.config.mesh.maxLiveViewers}. There is no media server.`,
+        )
+      : kind === 'invite'
+      ? h('p', { class: 'hint' }, `Invited people see a Join button and can leave and rejoin until you end the invite. Up to ${app.config.mesh.maxParticipants} people can be in an invite at once.`)
+      : h('p', { class: 'hint' }, 'Viewers you remove are disconnected at once – the stream is no longer sent to them. People you add are invited and connect peer-to-peer (TURN only if needed).');
   m.setContent(
-    field('Title', title),
-    field('Type', media),
-    picker.el,
-    h('p', { class: 'hint' }, `Invited people see a Join button and can leave and rejoin until you end the invite. Up to ${app.config.mesh.maxParticipants} people at once.`),
-    h('div', { class: 'modal-actions' }, start),
+    ...nodes(title ? field('Title', title) : null, media ? field('Type', media) : null, picker.el, notice, h('div', { class: 'modal-actions' }, action)),
   );
   return m.open();
 }
 
-/** Streamer: change the audience while live. Removed viewers stop receiving immediately. */
+export function openGoLive(app: AppContext): Modal {
+  return openBroadcast(app, 'live')!;
+}
+
+export function openStartInvite(app: AppContext): Modal {
+  return openBroadcast(app, 'invite')!;
+}
+
 export function openManageAudience(app: AppContext): Modal | null {
-  const st = app.live.state;
-  if (!st?.streamId) return null;
-  const m = new Modal('Manage audience', { className: 'wide-sm' });
-  const update = h('button', { class: 'btn primary' }, 'Update Audience');
-  const picker = audiencePicker(app, st.audienceMode, st.selectedViewerIds, () => undefined);
-  update.addEventListener('click', () => {
-    app.live.updateAudience(picker.state.mode, [...picker.state.ids]);
-    m.close();
-  });
-  m.setContent(
-    picker.el,
-    h('p', { class: 'hint' }, 'Viewers you remove are disconnected at once – the stream is no longer sent to them. People you add are invited and connect peer-to-peer (TURN only if needed).'),
-    h('div', { class: 'modal-actions' }, update),
-  );
-  return m.open();
+  return openBroadcast(app, 'audience');
 }
 
 /** Viewer: the streamer added you to a (selected-audience) live stream. */

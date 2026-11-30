@@ -1,4 +1,4 @@
-import { native, type PermissionStatus, type PermState } from '../../native/native';
+import { isNative, native, type PermissionStatus, type PermState } from '../../native/native';
 import { h } from '../dom';
 import { icons } from '../icons';
 
@@ -33,6 +33,7 @@ export function renderPermissionsPanel(onChange?: (s: PermissionStatus) => void)
   const list = h('div', { class: 'notif-list' });
   const root = h('section', { class: 'notif-settings perm-panel' }, h('h3', {}, 'App permissions'), list);
   let status: PermissionStatus | null = null;
+  let localAllowed = true;
   let off: (() => void) | null = null;
 
   const act = async (row: Row, state: PermState) => {
@@ -80,11 +81,26 @@ export function renderPermissionsPanel(onChange?: (s: PermissionStatus) => void)
         h('button', { class: 'btn small', type: 'button', onclick: () => void native.openAutostartSettings() }, 'Open…'),
       ),
     );
+    if (isNative) {
+      // Android 17+ blocks LAN traffic for apps without this op; without it calls cannot connect on the same Wi-Fi.
+      list.append(
+        h(
+          'div',
+          { class: 'notif-row', 'data-perm': 'localNetwork', 'data-state': localAllowed ? 'granted' : 'denied' },
+          h('span', { class: 'notif-row-icon', html: icons.info, 'aria-hidden': 'true' }),
+          h('div', { class: 'grow' }, h('strong', {}, 'Local network', localAllowed ? null : h('span', { class: 'red-dot', title: 'Not allowed' })), h('small', {}, 'Lets calls reach other phones on this Wi-Fi')),
+          localAllowed
+            ? chip('Allowed', 'ok')
+            : h('button', { class: 'btn small primary', type: 'button', onclick: () => void native.requestLocalNetwork().then(refresh) }, 'Allow'),
+        ),
+      );
+    }
     onChange?.(s);
   };
 
   const refresh = async () => {
     status = await native.permissionStatus();
+    localAllowed = await native.localNetworkAllowed().catch(() => true);
     draw();
   };
 

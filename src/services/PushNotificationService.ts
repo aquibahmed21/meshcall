@@ -123,7 +123,8 @@ export class PushNotificationService {
 
   /** Android: the user has not switched the background connection off. */
   get wantsBackground(): boolean {
-    return storage.get(PREF_KEY, true);
+    // Off by default: a closed app is woken by FCM push instead of keeping a connection (and battery) running.
+    return storage.get(PREF_KEY, false);
   }
 
   get serverUrl(): string {

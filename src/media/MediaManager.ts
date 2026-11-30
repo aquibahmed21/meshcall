@@ -7,6 +7,45 @@ import type { MediaKind } from '../types/signaling';
 import type { LocalMediaSource } from '../webrtc/PeerSession';
 import { AUTO_CAPTURE, VIDEO_PRESETS, type VideoPreset } from './QualityPresets';
 
+/** getUserMedia can stall without an error (e.g. while the WebView is backgrounded). Time out, retry once, and
+ *  stop any stream that arrives after the timeout so a late grant never leaves the camera on. */
+const GUM_TIMEOUT_MS = 10_000;
+function requestMedia(c: MediaStreamConstraints): Promise<MediaStream> {
+  const once = () =>
+    new Promise<MediaStream>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('media request timed out'));
+      }, GUM_TIMEOUT_MS);
+      navigator.mediaDevices.getUserMedia(c).then(
+        (stream) => {
+          if (settled) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          resolve(stream);
+        },
+        (err: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+    });
+  return once().catch((err: unknown) => {
+    if (err instanceof Error && err.message === 'media request timed out') {
+      log.warn('getUserMedia stalled – retrying once');
+      return once();
+    }
+    throw err;
+  });
+}
+
 const log = createLogger('Media');
 
 export interface MediaSnapshot {
@@ -155,7 +194,7 @@ export class MediaManager implements LocalMediaSource {
       }
       const gen = this.generation;
       try {
-        const s = await navigator.mediaDevices.getUserMedia({
+        const s = await requestMedia({
           audio: opts.audio ? this.audioConstraints() : false,
           video: opts.video ? this.videoConstraints(this.settings.get().videoQuality) : false,
         });
@@ -170,7 +209,7 @@ export class MediaManager implements LocalMediaSource {
         log.warn('Combined getUserMedia failed – trying devices individually', errorMessage(err));
         if (opts.audio) {
           try {
-            const s = await navigator.mediaDevices.getUserMedia({ audio: this.audioConstraints() });
+            const s = await requestMedia({ audio: this.audioConstraints() });
             if (gen !== this.generation) {
               s.getTracks().forEach((t) => t.stop());
               return { audio: false, video: false, warnings: [] };
@@ -183,7 +222,7 @@ export class MediaManager implements LocalMediaSource {
         }
         if (opts.video) {
           try {
-            const s = await navigator.mediaDevices.getUserMedia({ video: this.videoConstraints(this.settings.get().videoQuality) });
+            const s = await requestMedia({ video: this.videoConstraints(this.settings.get().videoQuality) });
             if (gen !== this.generation) {
               s.getTracks().forEach((t) => t.stop());
               return { audio: false, video: false, warnings: [] };
@@ -240,7 +279,7 @@ export class MediaManager implements LocalMediaSource {
       }
       const gen = this.generation;
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ video: this.videoConstraints(this.settings.get().videoQuality) });
+        const s = await requestMedia({ video: this.videoConstraints(this.settings.get().videoQuality) });
         if (gen !== this.generation) {
           s.getTracks().forEach((t) => t.stop());
           return;
@@ -398,7 +437,7 @@ export class MediaManager implements LocalMediaSource {
 
   private async reacquireAudio(): Promise<void> {
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: this.audioConstraints() });
+      const s = await requestMedia({ audio: this.audioConstraints() });
       this.audioError = undefined;
       this.setAudioTrack(s.getAudioTracks()[0] ?? null);
     } catch (err) {
@@ -411,7 +450,7 @@ export class MediaManager implements LocalMediaSource {
   private async reacquireCamera(): Promise<void> {
     const opts = this.videoConstraints(this.settings.get().videoQuality);
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: opts });
+      const s = await requestMedia({ video: opts });
       this.videoError = undefined;
       this.setCameraTrack(s.getVideoTracks()[0] ?? null);
     } catch (err) {
@@ -419,7 +458,7 @@ export class MediaManager implements LocalMediaSource {
       if ((err as Error).name === 'NotReadableError' && this.cameraTrack) {
         this.stopTrack(this.cameraTrack);
         try {
-          const s = await navigator.mediaDevices.getUserMedia({ video: opts });
+          const s = await requestMedia({ video: opts });
           this.setCameraTrack(s.getVideoTracks()[0] ?? null);
           this.emitState();
           return;

@@ -66,6 +66,8 @@ function ufragOf(sdp: string | undefined): string | null {
  * Every signaling message carries our pcId and the pcId we believe the remote uses, so
  * messages addressed to an older RTCPeerConnection (before a rejoin/recreate) are discarded.
  */
+type PairCandidateStat = { id: string; candidateType?: string; protocol?: string; address?: string; ip?: string; port?: number };
+
 export class PeerSession {
   readonly pcId = uuid();
   readonly pc: RTCPeerConnection;
@@ -330,6 +332,8 @@ export class PeerSession {
       if (s === 'connected' || s === 'completed') this.gate.release('connected');
       else if (s === 'disconnected' || s === 'failed') this.gate.release('failure');
       this.patchState({ iceConnectionState: s });
+      if (s === 'checking') this.startPairLog();
+      else if (s === 'connected' || s === 'completed' || s === 'failed' || s === 'closed') this.stopPairLog(s === 'failed');
     };
 
     pc.onicegatheringstatechange = () => this.patchState({ iceGatheringState: pc.iceGatheringState });
@@ -593,5 +597,47 @@ export class PeerSession {
     this._state = { ...this._state, ...patch };
     if (emit && !this.closed) this.events.emit('state', this._state);
     else if (emit && patch.connectionState === 'closed') this.events.emit('state', this._state);
+  }
+
+  /** Debug: while ICE is checking, log every candidate pair (state, checks sent/answered) every 2 s. */
+  private pairLogTimer: ReturnType<typeof setInterval> | null = null;
+
+  private startPairLog(): void {
+    if (this.pairLogTimer) return;
+    const dump = async (final: boolean): Promise<void> => {
+      if (this.pc.signalingState === 'closed') return;
+      const stats = await this.pc.getStats();
+      const local = new Map<string, PairCandidateStat>();
+      const remote = new Map<string, PairCandidateStat>();
+      const pairs: RTCIceCandidatePairStats[] = [];
+      let selected: string | null = null;
+      stats.forEach((r) => {
+        if (r.type === 'local-candidate') local.set(r.id, r as PairCandidateStat);
+        else if (r.type === 'remote-candidate') remote.set(r.id, r as PairCandidateStat);
+        else if (r.type === 'candidate-pair') {
+          const p = r as RTCIceCandidatePairStats;
+          pairs.push(p);
+          if ((p as { selected?: boolean }).selected || p.nominated) selected = p.id;
+        }
+      });
+      const desc = (c: PairCandidateStat | undefined) => (c ? `${c.candidateType}/${c.protocol}:${c.address ?? c.ip}:${c.port}` : '?');
+      const lines = pairs.map((p) => {
+        const mark = p.id === selected ? '*' : ' ';
+        return `${mark}${p.state} ${desc(local.get(p.localCandidateId))} <-> ${desc(remote.get(p.remoteCandidateId))} sent=${p.requestsSent ?? 0} recv=${p.requestsReceived ?? 0} resp=${p.responsesReceived ?? 0} consent=${p.consentRequestsSent ?? 0}`;
+      });
+      logIce.info(`${this.name}: pairs${final ? ' (final)' : ''} [${pairs.length}] ${lines.join(' | ') || 'none'}`);
+    };
+    this.pairLogTimer = setInterval(() => void dump(false).catch(() => {}), 2000);
+    void dump(false).catch(() => {});
+  }
+
+  private stopPairLog(final: boolean): void {
+    if (!this.pairLogTimer) return;
+    clearInterval(this.pairLogTimer);
+    this.pairLogTimer = null;
+    if (final) void this.pc.getStats().then((stats) => {
+      const n = [...stats.values()].filter((r) => r.type === 'candidate-pair').length;
+      logIce.info(`${this.name}: ICE failed; candidate pairs recorded: ${n}`);
+    }).catch(() => {});
   }
 }

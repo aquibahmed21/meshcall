@@ -132,7 +132,7 @@ export class ChatPanel {
               'div',
               { class: 'msg-delivery failed' },
               'Not delivered · ',
-              h('button', { class: 'link-btn', type: 'button', onclick: () => this.chat.retry(m.messageId) }, 'Retry'),
+              h('button', { class: 'icon-btn tiny', type: 'button', title: 'Retry', 'aria-label': 'Retry', html: icons.refresh, onclick: () => this.chat.retry(m.messageId) }),
             )
           : null;
     return h('li', { class: `msg ${m.own ? 'own' : 'remote'}`, 'data-id': m.messageId }, meta, body, delivery);

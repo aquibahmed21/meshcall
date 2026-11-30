@@ -11,6 +11,7 @@ import { colorFor, h, initials, nodes } from './dom';
 import { icons, logo } from './icons';
 import { CallView } from './views/CallView';
 import { DiagnosticsPanel } from './views/DiagnosticsPanel';
+import { cycleTheme, themeIcon, themeLabel } from './theme';
 import { openAddParticipants, openGoLive, openStartInvite, settingsHooks, openIncomingCall, openInstallHelp, openLiveInvite, openManageAudience, openOfflineCallDialog, openSettings } from './views/Dialogs';
 import { ConversationDrawer } from './views/ConversationDrawer';
 import type { Modal } from './views/Modal';
@@ -265,6 +266,7 @@ export class UIManager {
         room ? item(icons.userPlus, 'Start invite', () => this.newInvite()) : null,
         room ? item(icons.live, 'Go live', () => (this.app.calls.inCall ? this.toasts.show('info', 'You are already in a call') : openGoLive(this.app))) : null,
         item(icons.bellOff, isDndActive(this.app.settings.get()) ? 'DND on' : 'DND', () => this.app.settings.update({ dnd: !this.app.settings.get().dnd }), this.app.settings.get().dnd ? 'on' : ''),
+        item(themeIcon, themeLabel(), () => cycleTheme()),
         item(icons.settings, 'Settings', () => openSettings(this.app, native.missingPermissions > 0 ? 'device' : undefined), native.missingPermissions > 0 ? 'alert-dot' : ''),
         inst === 'available' || inst === 'ios-manual' ? item(icons.download, 'Install app', () => this.install()) : null,
         item(
@@ -385,7 +387,15 @@ export class UIManager {
       else if (reason === 'online') this.toasts.show('info', 'Back online – re-establishing connections');
       this.renderPills();
     });
-    app.calls.events.on('state', () => this.onCallState());
+    app.calls.events.on('state', (st) => {
+      this.onCallState();
+      // A failed call on Android 17+ is most often the local-network switch being off – say so, and how to fix it.
+      if (st?.status === 'failed' && isNative) {
+        void native.localNetworkAllowed().then((ok) => {
+          if (!ok) this.toasts.show('error', 'Calls can’t reach other phones: allow Local network for MeshCall in Settings → Device.');
+        });
+      }
+    });
     app.calls.events.on('toast', ({ level, text }) => this.toasts.show(level, text));
     app.calls.events.on('stats', ({ report, usage }) => {
       this.worstQuality = [...report.peers.values()].reduce<NetworkQuality>((w, p) => {
@@ -633,8 +643,8 @@ export class UIManager {
       const r = this.rejoin;
       nodes.push(
         h('span', {}, `You left a ${r.kind === 'live' ? 'stream' : 'call'}${r.remote ? ` with ${r.remote.name}` : r.title ? ` “${r.title}”` : ''}.`),
-        h('button', { class: 'btn small primary', onclick: () => void this.app.calls.rejoin(r) }, 'Rejoin'),
-        h('button', { class: 'btn small', onclick: () => this.app.calls.dismissRejoin() }, 'Dismiss'),
+        h('button', { class: 'icon-btn tiny accent', title: 'Rejoin', 'aria-label': 'Rejoin', html: icons.callIn, onclick: () => void this.app.calls.rejoin(r) }),
+        h('button', { class: 'icon-btn tiny', title: 'Dismiss', 'aria-label': 'Dismiss', html: icons.close, onclick: () => this.app.calls.dismissRejoin() }),
       );
     }
     if (!nodes.length && this.app.pwa.updateReady) {

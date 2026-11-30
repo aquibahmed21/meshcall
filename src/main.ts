@@ -1,18 +1,24 @@
 import './styles/main.css';
 import { createApp, joinRoom, startApp } from './app';
-import { CONFIG, resolveServerUrl, resolveIceServers } from './config';
+import { CONFIG, resolveServerUrl, resolveIceServers, startIceServerPolling } from './config';
 import { createLogger, logHub } from './core/logger';
+import { storage } from './core/storage';
+import { loadPushToken } from './push/fcmToken';
 import { renderOnboarding } from './ui/views/Onboarding';
 import { renderPermissionsScreen } from './ui/views/PermissionsPanel';
 import { isHeadless, isNative, native } from './native/native';
 import { ContactsScreen } from './ui/views/ContactsScreen';
 import { validateRoomName } from './services/RoomService';
 import { h } from './ui/dom';
+import { initIconTips } from './ui/iconTip';
+import { applyTheme } from './ui/theme';
 import type { LaunchContext } from './push/payloads';
 import { UIManager } from './ui/UIManager';
 import { collectDiagnostics } from './ui/views/DiagnosticsPanel';
 import { listIceServers, probeIceServers, testIceServer } from './webrtc/IceServerProbe';
 import { WebRTCManager } from './webrtc/WebRTCManager';
+initIconTips();
+applyTheme();
 
 logHub.setLevel(localStorage.getItem('voip.logLevel') ?? CONFIG.logLevel);
 const log = createLogger('App');
@@ -21,11 +27,27 @@ const mount = document.getElementById('app')!;
 window.addEventListener('unhandledrejection', (e) => log.error('Unhandled promise rejection', e.reason));
 window.addEventListener('error', (e) => log.error('Uncaught error', e.error ?? e.message));
 
+/**
+ * On the phone, the native install id is the source of truth for this device's id. Web storage copied from
+ * another phone carries that phone's id; the mismatch is detected here and replaced, so two phones never share one.
+ */
+async function reconcileDeviceId(): Promise<void> {
+  if (!isNative) return;
+  const KEY = 'voip.identity';
+  const stored = storage.get<{ deviceId?: string } | null>(KEY, null);
+  const id = await native.installId(stored?.deviceId).catch(() => null);
+  if (!id) return;
+  if (!stored) storage.set(KEY, { deviceId: id });
+  else if (stored.deviceId !== id) storage.set(KEY, { ...stored, deviceId: id });
+}
+
 async function boot(): Promise<void> {
   if (!WebRTCManager.isSupported()) {
     mount.innerHTML = `<div class="onboarding-wrap"><div class="card"><h1>Unsupported browser</h1><p>WebRTC and media capture are required. Use a current Chrome, Edge, Firefox or Safari over HTTPS (or localhost).</p></div></div>`;
     return;
   }
+  await reconcileDeviceId();
+  await loadPushToken();
   const app = createApp();
   // Register the Service Worker immediately (offline shell + installability), even before the
   // user has entered a name.
@@ -230,6 +252,8 @@ async function boot(): Promise<void> {
             if (url !== CONFIG.serverUrl) {
               log.info(`Server URL changed → ${url}`);
               CONFIG.serverUrl = url;
+              // Also refresh ICE servers whenever the tunnel URL changes.
+              void resolveIceServers(url);
               app.signaling.reconnectNow('url-changed');
             }
           });
@@ -238,7 +262,8 @@ async function boot(): Promise<void> {
     }
   });
   // Cleanup on unload
-  window.addEventListener('beforeunload', clearUrlPollTimer);
+  const stopIcePoll = startIceServerPolling(() => CONFIG.serverUrl);
+  window.addEventListener('beforeunload', () => { clearUrlPollTimer(); stopIcePoll(); });
 
   const launch = async () => {
     await startApp(app);

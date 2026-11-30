@@ -47,7 +47,7 @@ export class DiagnosticsPanel {
         'header',
         { class: 'diag-header' },
         h('h2', {}, 'Diagnostics'),
-        h('button', { class: 'btn small', onclick: () => void this.copy() }, 'Copy JSON'),
+        h('button', { class: 'icon-btn', title: 'Copy JSON', 'aria-label': 'Copy JSON', html: icons.copy, onclick: () => void this.copy() }),
         h('button', { class: 'icon-btn', 'aria-label': 'Close diagnostics', html: icons.close, onclick: onClose }),
       ),
       this.body,

@@ -42,7 +42,7 @@ export interface PermissionStatus {
 const ALL_GRANTED: PermissionStatus = { microphone: 'granted', camera: 'granted', bluetooth: 'granted', contacts: 'granted', notifications: 'granted', fullScreen: 'granted', battery: 'granted' };
 
 interface NativeBridge {
-  startService(o: { inCall: boolean; video: boolean; text?: string }): Promise<void>;
+  startService(o: { inCall: boolean; video: boolean; text?: string; keepAlive?: boolean }): Promise<void>;
   stopService(): Promise<void>;
   show(o: { tag: string; title: string; body: string; kind: 'call' | 'live' | 'message' | 'missed'; data: string; timeoutMs?: number }): Promise<void>;
   cancel(o: { tag: string }): Promise<void>;
@@ -60,6 +60,10 @@ interface NativeBridge {
   canUseFullScreenIntent(): Promise<{ allowed: boolean }>;
   requestFullScreenIntent(): Promise<void>;
   openAppSettings(): Promise<void>;
+  installId(options: { seed?: string }): Promise<{ id: string }>;
+  pushToken(): Promise<{ token: string }>;
+  localNetworkAllowed(): Promise<{ allowed: boolean }>;
+  requestLocalNetwork(): Promise<void>;
   consumeLaunchAction(): Promise<{ tag?: string; action?: string; data?: string }>;
   setProximity(o: { enabled: boolean }): Promise<void>;
   saveFile(o: { name: string; mime: string; data: string }): Promise<{ ok: boolean }>;
@@ -103,6 +107,10 @@ const headless: NativeBridge | null = headlessBridge
       canUseFullScreenIntent: async () => ({ allowed: true }),
       requestFullScreenIntent: async () => undefined,
       openAppSettings: async () => undefined,
+      installId: async () => ({ id: '' }),
+      pushToken: async () => ({ token: '' }),
+      localNetworkAllowed: async () => ({ allowed: true }),
+      requestLocalNetwork: async () => undefined,
       consumeLaunchAction: async () => ({}), // belongs to the real app, never consumed here
       addListener: async () => ({ remove: async () => undefined }),
     }
@@ -345,6 +353,29 @@ class NativeShell {
     return bridge?.openAppSettings() ?? Promise.resolve();
   }
 
+  /** Per-install id from native storage; null on the web (where the browser's own storage is the identity). */
+  async installId(seed?: string): Promise<string | null> {
+    if (!bridge) return null;
+    const { id } = await bridge.installId({ seed: seed ?? '' });
+    return id || null;
+  }
+
+  /** Android 17+: whether LAN traffic is allowed for this app. Always true elsewhere. */
+  async localNetworkAllowed(): Promise<boolean> {
+    if (!bridge) return true;
+    return (await bridge.localNetworkAllowed()).allowed;
+  }
+
+  /** This install's Firebase Cloud Messaging token ('' when unavailable, e.g. no Google Play services). */
+  async pushToken(): Promise<string> {
+    if (!bridge) return '';
+    return (await bridge.pushToken()).token || '';
+  }
+
+  requestLocalNetwork(): Promise<void> {
+    return bridge?.requestLocalNetwork() ?? Promise.resolve();
+  }
+
   private _audioRoute = 'speaker';
   private audioActive = false;
 
@@ -513,7 +544,8 @@ class NativeShell {
   }
 
   /** Foreground service: idle = keep-alive, inCall = microphone (+camera) service types. */
-  async updateService(o: { inCall: boolean; video: boolean; text?: string }): Promise<void> {
+  /** Foreground service: runs only during a call, or when the user keeps MeshCall connected in the background. */
+  async updateService(o: { inCall: boolean; video: boolean; text?: string; keepAlive?: boolean }): Promise<void> {
     if (!bridge) return;
     const key = JSON.stringify(o);
     if (key === this.lastService) return;
