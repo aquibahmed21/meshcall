@@ -89,5 +89,5 @@ export function isLaunchContext(v: unknown): v is LaunchContext {
 
 export function isCallLaunchContext(v: unknown): v is CallLaunchContext {
   const c = v as Partial<CallLaunchContext> | null;
-  return !!c && c.kind === 'incoming-call' && typeof c.callId === 'string' && (c.action === 'open' || c.action === 'decline' || c.action === 'callback');
+  return !!c && c.kind === 'incoming-call' && typeof c.callId === 'string' && (c.action === 'open' || c.action === 'accept' || c.action === 'decline' || c.action === 'callback');
 }

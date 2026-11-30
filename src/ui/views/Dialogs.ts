@@ -319,7 +319,7 @@ export function openIncomingCall(app: AppContext, call: CallState): Modal {
       'div',
       { class: 'incoming-actions' },
       h('button', { class: 'round danger', 'aria-label': 'Decline', onclick: () => app.calls.rejectIncoming() }, h('span', { html: icons.hangup }), h('span', {}, 'Decline')),
-      h('button', { class: 'round success', 'aria-label': 'Accept', autofocus: true, onclick: () => void app.calls.acceptIncoming() }, h('span', { html: call.media === 'video' ? icons.cam : icons.phone }), h('span', {}, 'Accept')),
+      h('button', { class: 'round success', 'aria-label': 'Accept', onclick: () => void app.calls.acceptIncoming() }, h('span', { html: call.media === 'video' ? icons.cam : icons.phone }), h('span', {}, 'Accept')),
     ),
   );
   return m.open();

@@ -191,6 +191,8 @@ public class MeshCallPlugin extends Plugin {
      * web app asks for it; otherwise hand it to the running web app right away.
      */
     static void deliver(String tag, String action, String data, boolean cold) {
+        // Always keep it pending: the web app may not have its listener yet, and a launch consumes it once.
+        pendingLaunch = new String[] {tag, action, data};
         if (!cold && instance != null) {
             JSObject o = new JSObject();
             o.put("tag", tag);
@@ -198,7 +200,6 @@ public class MeshCallPlugin extends Plugin {
             o.put("data", data);
             instance.notifyListeners("notificationAction", o, true);
         } else {
-            pendingLaunch = new String[] {tag, action, data};
         }
     }
 

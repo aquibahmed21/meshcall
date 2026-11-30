@@ -3757,3 +3757,7 @@ html.in-pip .tile video { object-fit: cover !important; }
 .path-pill[data-type='stun'] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .path-pill[data-type='turn'] { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
 .path-pill[hidden] { display: none; }
+
+/* Ring buttons: no box outline after a tap or on open (keyboard focus still shows a ring). */
+.round:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.round:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 4px; border-radius: 999px; }

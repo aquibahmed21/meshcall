@@ -1,4 +1,5 @@
 import { isDndActive } from '../services/SettingsService';
+import { isNative } from '../native/native';
 import type { NotifyResult } from '../services/PushNotificationService';
 import { BoundedSet, Timer } from '../core/async';
 import { Disposer, Emitter } from '../core/emitter';
@@ -212,6 +213,9 @@ export class CallManager {
         // Looked online but did not answer the invite → try a push now and keep ringing.
         void this.sendPush(userId);
         this.setStatus('calling', `${name} is not responding – sending a call notification`);
+      } else if (isNative && this.pushResult !== 'accepted') {
+        // Native app: the server sends the closed phone an FCM push when the invite finds no connection, so keep ringing.
+        this.setStatus('calling', `${name} is offline – sending a call notification`);
       } else {
         this.finish('failed', this.pushResult === 'not-subscribed' ? `${name} is offline and hasn't enabled call notifications` : `${name} appears to be offline`);
       }
@@ -434,6 +438,8 @@ export class CallManager {
   /** Notification "Accept": answer straight away, or as soon as the invite arrives. */
   acceptFromNotification(callId: string, callerName?: string, callerId?: string): void {
     const c = this.call;
+    // The same tap can be delivered twice (launch action and live event): accepting again is a no-op.
+    if (c?.callId === callId && (c.status === 'connecting' || c.status === 'connected' || c.status === 'reconnecting')) return;
     if (c?.callId === callId && c.status === 'ringing' && c.direction === 'incoming') void this.acceptIncoming();
     else {
       this.expectCall(callId, callerName, true);
