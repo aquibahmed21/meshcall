@@ -591,37 +591,6 @@ export function openInstallHelp(app: AppContext): Modal {
   return m.open();
 }
 
-/**
- * Calling someone who is not online: never attempt WebRTC blindly. Offer a call notification
- * only when push can actually reach THIS user (targeted push); otherwise explain and offer a
- * message instead.
- */
-export function openOfflineCallDialog(app: AppContext, userId: string, media: MediaKind, onMessage: () => void): Modal {
-  const user = app.presence.get(userId);
-  const name = user?.name ?? app.presence.nameOf(userId);
-  const status = user?.status ?? 'unknown';
-  const canPush = app.push.canSendToUsers;
-  const m = new Modal(`Call ${name}`, { className: 'offline-call' });
-  const what = status === 'unknown' || status === 'connecting' ? `${name}'s status is unknown right now` : `${name} is currently offline`;
-  m.setContent(
-    ...nodes(
-      h('div', { class: 'avatar big', style: `--avatar:${colorFor(userId)}` }, initials(name)),
-      h('p', { class: 'incoming-text' }, `${what}.`),
-      canPush ? null : h('p', { class: 'notice' }, 'Call notifications are unavailable.'),
-      h(
-        'div',
-        { class: 'modal-actions' },
-        h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'),
-        h('button', { class: 'btn', onclick: () => { m.close(); onMessage(); } }, h('span', { html: icons.chat }), 'Message instead'),
-        canPush
-          ? h('button', { class: 'btn primary', onclick: () => { m.close(); void app.calls.startDirectCall(userId, media); } }, 'Send Call Notification')
-          : null,
-      ),
-    ),
-  );
-  return m.open();
-}
-
 /** Android: pick the call output (earpiece / speaker / Bluetooth / wired) – applies to the live call. */
 function nativeOutputSelect(rerender: () => void): HTMLElement {
   const el = h('select', {}) as HTMLSelectElement;

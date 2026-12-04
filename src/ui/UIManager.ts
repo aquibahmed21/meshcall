@@ -12,7 +12,7 @@ import { icons, logo } from './icons';
 import { CallView } from './views/CallView';
 import { DiagnosticsPanel } from './views/DiagnosticsPanel';
 import { cycleTheme, themeIcon, themeLabel } from './theme';
-import { openAddParticipants, openGoLive, openStartInvite, settingsHooks, openIncomingCall, openInstallHelp, openLiveInvite, openManageAudience, openOfflineCallDialog, openSettings } from './views/Dialogs';
+import { openAddParticipants, openGoLive, openStartInvite, settingsHooks, openIncomingCall, openInstallHelp, openLiveInvite, openManageAudience, openSettings } from './views/Dialogs';
 import { ConversationDrawer } from './views/ConversationDrawer';
 import type { Modal } from './views/Modal';
 import { Sidebar } from './views/Sidebar';
@@ -162,8 +162,8 @@ export class UIManager {
       this.toasts.show('info', 'You are already in a call');
       return;
     }
-    if (this.app.presence.status(userId) === 'online') void this.app.calls.startDirectCall(userId, media);
-    else openOfflineCallDialog(this.app, userId, media, () => this.openConversation(userId));
+    // Offline callees are fine too: startDirectCall sends the call notification and keeps ringing.
+    void this.app.calls.startDirectCall(userId, media);
   }
 
   /** Group call with contacts picked in the list (multi-select or a group entry in call history). */

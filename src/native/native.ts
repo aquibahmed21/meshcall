@@ -37,9 +37,8 @@ export interface PermissionStatus {
   contacts: PermState;
   notifications: PermState;
   fullScreen: PermState;
-  battery: PermState;
 }
-const ALL_GRANTED: PermissionStatus = { microphone: 'granted', camera: 'granted', bluetooth: 'granted', contacts: 'granted', notifications: 'granted', fullScreen: 'granted', battery: 'granted' };
+const ALL_GRANTED: PermissionStatus = { microphone: 'granted', camera: 'granted', bluetooth: 'granted', contacts: 'granted', notifications: 'granted', fullScreen: 'granted' };
 
 interface NativeBridge {
   startService(o: { inCall: boolean; video: boolean; text?: string; keepAlive?: boolean }): Promise<void>;
@@ -55,8 +54,6 @@ interface NativeBridge {
   setAudioOutput(o: { id: number }): Promise<{ route: string }>;
   permissionStatus(): Promise<PermissionStatus>;
   requestRuntimePermissions(): Promise<PermissionStatus>;
-  batteryOptimizationIgnored(): Promise<{ ignored: boolean }>;
-  requestIgnoreBatteryOptimization(): Promise<void>;
   canUseFullScreenIntent(): Promise<{ allowed: boolean }>;
   requestFullScreenIntent(): Promise<void>;
   openAppSettings(): Promise<void>;
@@ -102,8 +99,6 @@ const headless: NativeBridge | null = headlessBridge
       stopScreenShare: async () => undefined,
       permissionStatus: async () => ALL_GRANTED,
       requestRuntimePermissions: async () => ALL_GRANTED,
-      batteryOptimizationIgnored: async () => ({ ignored: true }),
-      requestIgnoreBatteryOptimization: async () => undefined,
       canUseFullScreenIntent: async () => ({ allowed: true }),
       requestFullScreenIntent: async () => undefined,
       openAppSettings: async () => undefined,
@@ -335,18 +330,6 @@ class NativeShell {
 
   requestFullScreenIntent(): Promise<void> {
     return bridge?.requestFullScreenIntent() ?? Promise.resolve();
-  }
-
-  async batteryOptimizationIgnored(): Promise<boolean> {
-    try {
-      return (await bridge?.batteryOptimizationIgnored())?.ignored ?? true;
-    } catch {
-      return true;
-    }
-  }
-
-  requestBatteryExemption(): Promise<void> {
-    return bridge?.requestIgnoreBatteryOptimization() ?? Promise.resolve();
   }
 
   openAppSettings(): Promise<void> {

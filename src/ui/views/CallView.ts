@@ -375,7 +375,9 @@ export class CallView {
     this.el.dataset.kind = c.kind;
     this.title.textContent =
       c.kind === 'live' ? `🔴 ${c.title ?? 'Live stream'}` : c.kind === 'group' ? (c.title ?? 'Group call') : (c.remoteUser?.name ?? 'Call');
-    this.status.textContent = c.statusDetail && c.status !== 'connected' ? `${STATUS_LABEL[c.status]} · ${c.statusDetail}` : c.statusDetail ?? STATUS_LABEL[c.status];
+    // A connecting detail already says what is happening ("Connecting to X…"), so show it alone.
+    this.status.textContent =
+      c.statusDetail && c.status !== 'connected' && c.status !== 'connecting' ? `${STATUS_LABEL[c.status]} · ${c.statusDetail}` : c.statusDetail ?? STATUS_LABEL[c.status];
     this.status.dataset.status = c.status;
     const connected = [...c.participants.values()].map((p) => p.peer).find((p) => p?.connectionState === 'connected' && p.selectedPath);
     if (connected?.selectedPath) {

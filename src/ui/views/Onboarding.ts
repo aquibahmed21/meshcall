@@ -1,6 +1,16 @@
 import { logo, icons } from '../icons';
 import { h } from '../dom';
 
+/**
+ * Local numbers are typed as digits (9876543210). Other countries need the country code:
+ * +971 50 123 4567 or 00971501234567. Spaces, dashes and brackets are dropped.
+ */
+function normalizePhone(raw: string): string {
+  let p = raw.trim().replace(/[\s\-().]/g, '');
+  if (p.startsWith('00')) p = '+' + p.slice(2);
+  return p;
+}
+
 export interface AuthResult {
   token: string;
   name: string;
@@ -22,7 +32,7 @@ export function renderOnboarding(
     const phoneInput = h('input', {
       type: 'tel',
       id: 'ob-phone',
-      placeholder: '9876543210',
+      placeholder: '9876543210 or +971 50 123 4567',
       autocomplete: 'tel',
       required: true,
     }) as HTMLInputElement;
@@ -115,7 +125,7 @@ export function renderOnboarding(
       submitBtn.setAttribute('disabled', '');
       submitBtn.textContent = isRegister ? 'Creating account…' : 'Signing in…';
 
-      const phone = phoneInput.value.trim();
+      const phone = normalizePhone(phoneInput.value);
       const password = passwordInput.value;
       const name = isRegister ? nameInput.value.trim() : '';
 

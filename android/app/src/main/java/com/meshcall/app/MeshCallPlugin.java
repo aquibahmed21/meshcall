@@ -24,7 +24,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.PermissionState;
 
-/** JS bridge: background service, native call/message notifications, battery-optimisation exemption. */
+/** JS bridge: background service, native call/message notifications, vendor autostart screens. */
 @CapacitorPlugin(
     name = "MeshCallNative",
     permissions = {
@@ -363,8 +363,6 @@ public class MeshCallPlugin extends Plugin {
         boolean fs = true;
         if (Build.VERSION.SDK_INT >= 34) fs = getContext().getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent();
         o.put("fullScreen", fs ? "granted" : "denied");
-        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
-        o.put("battery", pm.isIgnoringBatteryOptimizations(getContext().getPackageName()) ? "granted" : "denied");
         call.resolve(o);
     }
 
@@ -582,29 +580,6 @@ public class MeshCallPlugin extends Plugin {
         JSObject o = new JSObject();
         o.put("route", route);
         call.resolve(o);
-    }
-
-    @PluginMethod
-    public void batteryOptimizationIgnored(PluginCall call) {
-        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
-        JSObject o = new JSObject();
-        o.put("ignored", pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
-        call.resolve(o);
-    }
-
-    @PluginMethod
-    public void requestIgnoreBatteryOptimization(PluginCall call) {
-        try {
-            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(i);
-        } catch (RuntimeException e) {
-            try {
-                getContext().startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (RuntimeException ignored) {
-            }
-        }
-        call.resolve();
     }
 
     /** Stable per-install id. Kept in SharedPreferences (not WebView storage), so copied web data gets a new id. */

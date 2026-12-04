@@ -10,7 +10,7 @@ interface Row {
   title: string;
   why: string;
   /** 'runtime' → system dialog; others open their own system screen. */
-  kind: 'runtime' | 'fullScreen' | 'battery';
+  kind: 'runtime' | 'fullScreen';
 }
 
 const ROWS: Row[] = [
@@ -19,7 +19,6 @@ const ROWS: Row[] = [
   { key: 'notifications', icon: icons.bell, title: 'Notifications', why: 'Incoming calls and messages', kind: 'runtime' },
   { key: 'bluetooth', icon: icons.volume, title: 'Nearby devices', why: 'Use Bluetooth headsets and car audio', kind: 'runtime' },
   { key: 'fullScreen', icon: icons.phone, title: 'Full-screen call alerts', why: 'Show incoming calls over the lock screen', kind: 'fullScreen' },
-  { key: 'battery', icon: icons.refresh, title: 'Unrestricted battery', why: 'Lets MeshCall keep running so calls always ring', kind: 'battery' },
 ];
 
 const chip = (text: string, tone: string) => h('span', { class: `notif-chip ${tone}` }, text);
@@ -42,8 +41,7 @@ export function renderPermissionsPanel(onChange?: (s: PermissionStatus) => void)
       // not show again, so go straight to the app's settings page.
       if (state === 'denied') await native.openAppSettings();
       else status = await native.requestRuntimePermissions();
-    } else if (row.kind === 'fullScreen') await native.requestFullScreenIntent();
-    else await native.requestBatteryExemption();
+    } else await native.requestFullScreenIntent();
     await refresh();
   };
 
@@ -128,7 +126,6 @@ export function renderPermissionsScreen(root: HTMLElement, onDone: () => void): 
     await native.requestRuntimePermissions(); // microphone, camera, notifications, nearby devices
     const s = await native.permissionStatus();
     if (s.fullScreen !== 'granted') await native.requestFullScreenIntent();
-    else if (s.battery !== 'granted') await native.requestBatteryExemption();
     allow.disabled = false;
   });
   const cont = h('button', { class: 'btn', type: 'button' }, 'Continue');

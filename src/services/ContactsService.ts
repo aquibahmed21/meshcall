@@ -130,8 +130,8 @@ export class ContactsService {
           body: JSON.stringify({ phones: chunk }),
         });
         if (!res.ok) continue;
-        const rows = (await res.json()) as Array<{ phone: string; name: string; online: boolean }>;
-        results.push(...rows.map((r) => ({ phone: r.phone, name: r.name, registered: true, online: r.online, source: 'manual' as const })));
+        const rows = (await res.json()) as Array<{ phone: string; name: string; online: boolean; deviceId?: string | null }>;
+        results.push(...rows.map((r) => ({ phone: r.phone, name: r.name, registered: true, online: r.online, source: 'manual' as const, deviceId: r.deviceId ?? undefined })));
       } catch {
         // ignore network errors for this chunk
       }
@@ -288,7 +288,7 @@ export class ContactsService {
       const deviceName = serverPhoneToDeviceName.get(r.phone) ?? r.name;
       const existing = this._contacts.get(r.phone);
       if (existing && existing.source === 'manual') {
-        this._contacts.set(r.phone, { ...existing, name: deviceName, online: r.online });
+        this._contacts.set(r.phone, { ...existing, name: deviceName, online: r.online, deviceId: r.deviceId ?? existing.deviceId });
       } else {
         this._contacts.set(r.phone, { ...r, name: deviceName, source: 'device' });
       }

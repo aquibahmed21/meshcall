@@ -96,6 +96,9 @@ export class CallManager {
   private inviteResend: ReturnType<typeof setInterval> | null = null;
   private disposer = new Disposer();
   private everConnectedPeer = false;
+  /** Shows connection progress ("Connecting to X…", "slow network…") while a 1:1 call is connecting. */
+  private connectStageTicker: ReturnType<typeof setInterval> | null = null;
+  private connectStartedAt = 0;
   private calleeOnline = false;
   /** Group invitations we sent that are not answered yet (duplicate/offline/decline handling). */
   private pendingInvites = new Map<string, { name: string; acked: boolean; timers: Array<ReturnType<typeof setTimeout>> }>();
@@ -905,6 +908,40 @@ export class CallManager {
           this.finish('failed', c.kind === 'live' ? 'Could not connect to the stream' : 'Could not establish a connection');
         }
       });
+      if (c.kind === 'direct') this.startConnectStages();
+    }
+  }
+
+  /** Re-labels the connecting state every second so the screen never sits on a stale "Connecting…" line. */
+  private startConnectStages(): void {
+    this.stopConnectStages();
+    this.connectStartedAt = Date.now();
+    this.connectStageTicker = setInterval(() => this.applyConnectDetail(), 1000);
+    this.applyConnectDetail();
+  }
+
+  private stopConnectStages(): void {
+    if (this.connectStageTicker) clearInterval(this.connectStageTicker);
+    this.connectStageTicker = null;
+  }
+
+  private applyConnectDetail(): void {
+    const c = this.call;
+    if (!c || c.kind !== 'direct' || c.status !== 'connecting') {
+      this.stopConnectStages();
+      return;
+    }
+    const name = c.remoteUser?.name ?? 'contact';
+    const peer = [...c.participants.values()].map((p) => p.peer).find((p) => !!p) ?? null;
+    const waited = Date.now() - this.connectStartedAt;
+    let detail: string;
+    if (!peer) detail = `Connecting to ${name}…`;
+    else if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') detail = `Securing connection to ${name}…`;
+    else if (peer.iceConnectionState === 'failed' || peer.iceConnectionState === 'disconnected') return;
+    else detail = waited > 8_000 ? `Still connecting to ${name} – slow network, trying other routes` : `Connecting to ${name} – finding a route`;
+    if (c.statusDetail !== detail) {
+      c.statusDetail = detail;
+      this.emit();
     }
   }
 
@@ -924,9 +961,11 @@ export class CallManager {
       this.everConnectedPeer = true;
       this.connectTimer.clear();
       this.reconnectTimer.clear();
+      this.stopConnectStages();
       if (c.status !== 'connected') this.setStatus('connected');
       return;
     }
+    if (c.status === 'connecting') this.applyConnectDetail();
     if (this.everConnectedPeer && c.status === 'connected') {
       this.setStatus('reconnecting', 'Connection interrupted – recovering…');
       this.reconnectTimer.start(this.d.config.timeouts.callReconnectMs, () => {
@@ -974,6 +1013,7 @@ export class CallManager {
   /** Release everything: timers, mesh (peer connections, stats, room), media, ringtone. */
   private teardown(reason: string): void {
     for (const t of [this.ringTimer, this.noAckTimer, this.connectTimer, this.reconnectTimer]) t.clear();
+    this.stopConnectStages();
     if (this.acceptResend) clearInterval(this.acceptResend);
     this.acceptResend = null;
     if (this.inviteResend) clearInterval(this.inviteResend);

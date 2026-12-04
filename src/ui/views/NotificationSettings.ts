@@ -104,7 +104,6 @@ export function renderNotificationSettings(app: AppContext, rerender: () => void
     { class: 'notif-actions' },
     ...nodes(
       perm === 'granted' ? action(icons.bell, 'Send test', () => app.notifications.showTest()) : null,
-      isNative ? action(icons.info, 'Battery settings', async () => { await native.requestBatteryExemption(); }, { title: 'Allow MeshCall to run unrestricted so Android never stops it' }) : null,
       isNative ? action(icons.info, 'App settings', () => native.openAppSettings()) : null,
       isNative ? null : action(
         icons.refresh,

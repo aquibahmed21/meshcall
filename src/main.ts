@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './styles/premium.css';
 import { createApp, joinRoom, startApp } from './app';
 import { CONFIG, resolveServerUrl, resolveIceServers, startIceServerPolling } from './config';
 import { createLogger, logHub } from './core/logger';
@@ -125,23 +126,38 @@ async function boot(): Promise<void> {
     // Ensure UIManager is mounted first so topbar + bottom-nav are always visible.
     if (!ui) showMainUI();
     if (contactsScreen) { console.log('[CS] showContactsScreen: revisit'); ui?.showContacts(contactsScreen.el); contactsScreen.onShow(); return; }
+    /** Live device first; otherwise the device we last saw for this contact (works while they are offline). */
+    const resolveContactDevice = (contact: { phone: string; name: string }): string | null => {
+      const live = app.presence.deviceIdForPhone(contact.phone);
+      if (live) return live;
+      const stored = app.contacts.contacts.find((c) => c.phone === contact.phone)?.deviceId;
+      if (!stored) return null;
+      if (!app.presence.get(stored)) app.presence.learn(stored, contact.name);
+      return stored;
+    };
+    const unreachableText = (name: string) => `${name} hasn't opened MeshCall on this account yet, so calls and messages can't reach them.`;
     contactsScreen = new ContactsScreen({
       app,
       contacts: app.contacts,
       onCall: (contact, media) => {
-        ui?.hideContacts();
-        const deviceId = app.presence.deviceIdForPhone(contact.phone);
-        if (deviceId) {
-          ui?.callUser(deviceId, media);
-        } else {
-          ui?.toast?.('warn', `${contact.name} is not currently online`);
+        const deviceId = resolveContactDevice(contact);
+        if (!deviceId) {
+          ui?.toast?.('warn', unreachableText(contact.name));
+          return;
         }
+        ui?.hideContacts();
+        // Offline is fine: the server pushes a call notification to the stored device.
+        ui?.callUser(deviceId, media);
       },
       onMessage: (contact) => {
         // Do NOT hideContacts() here — the drawer is a full-screen overlay, contacts stays
         // in the stage underneath so it's still there when the drawer closes.
-        const deviceId = app.presence.deviceIdForPhone(contact.phone);
-        ui?.openConversation(deviceId ?? contact.phone);
+        const deviceId = resolveContactDevice(contact);
+        if (!deviceId) {
+          ui?.toast?.('warn', unreachableText(contact.name));
+          return;
+        }
+        ui?.openConversation(deviceId);
       },
     });
     ui?.showContacts(contactsScreen.el);

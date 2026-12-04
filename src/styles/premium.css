@@ -1,0 +1,279 @@
+/* ───────────────────────── premium layer ─────────────────────────
+ * Loaded after main.css. Refines spacing, radius, depth and density of the shell, contact
+ * lists, bottom navigation, login and dialogs. Colours and behaviour stay the same; only the
+ * visual language changes. Remove this import to fall back to the base styles. */
+
+:root {
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --topbar: 62px;
+  --nav: 84px;
+  --hairline: color-mix(in srgb, var(--line) 65%, transparent);
+  --glass: color-mix(in srgb, var(--bg-2) 88%, transparent);
+  --tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --shadow-lift: 0 1px 0 color-mix(in srgb, #fff 4%, transparent) inset, 0 14px 36px rgba(0, 0, 0, 0.32);
+}
+
+/* ── Top bar: frosted, with a ringed profile avatar ── */
+.topbar {
+  height: calc(var(--topbar) + var(--safe-top));
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid var(--hairline);
+}
+.topbar .me {
+  padding: 4px 12px 4px 4px;
+}
+.topbar .me .avatar {
+  width: 42px;
+  height: 42px;
+  box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 3.5px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.me-text strong {
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.me-text small {
+  font-size: 0.78rem;
+}
+.topbar > .icon-btn,
+.topbar .top-menu-wrap > .icon-btn {
+  width: 40px;
+  height: 40px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  border-radius: 50%;
+}
+.topbar > .icon-btn:hover,
+.topbar .top-menu-wrap > .icon-btn:hover {
+  background: var(--panel-2);
+}
+
+/* ── Contacts: search first, then airy rows with tinted call actions ── */
+.cs-screen {
+  background: var(--bg);
+}
+.cs-toolbar {
+  padding: 12px 12px 10px 18px;
+  border-bottom: 0;
+}
+.cs-online-count {
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.cs-toolbar-actions {
+  gap: 4px;
+}
+.cs-search {
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  border-color: var(--hairline);
+  background: var(--panel);
+  font-size: 1rem;
+}
+.cs-search:focus {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: 0 0 0 4px var(--tint);
+}
+.cs-list {
+  margin: 2px 12px 12px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lift);
+}
+.cs-list .user:hover,
+.cs-list .user:focus-within {
+  background: var(--panel-2);
+}
+.cs-status {
+  padding: 6px 18px;
+}
+
+.user {
+  margin: 2px 0;
+  border-radius: 18px;
+  transition: background 180ms var(--ease-out);
+}
+.user:hover,
+.user:focus-within {
+  background: var(--panel-2);
+}
+.user-row {
+  min-height: 68px;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 18px;
+}
+.user .avatar {
+  width: 48px;
+  height: 48px;
+  font-size: 0.98rem;
+}
+.user .presence-dot {
+  width: 13px;
+  height: 13px;
+  border-width: 2.5px;
+}
+.user-info {
+  gap: 2px;
+  min-width: 0;
+}
+.user-name {
+  font-size: 1rem;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+.user-last {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.user-time {
+  font-size: 0.74rem;
+  color: var(--muted);
+  align-self: flex-start;
+  margin-top: 2px;
+}
+/* Offline contacts recede, but stay readable */
+.user.offline .avatar {
+  filter: saturate(0.45) brightness(0.78);
+}
+.user.offline .user-name {
+  color: color-mix(in srgb, var(--text) 78%, var(--muted));
+}
+
+.row-actions {
+  gap: 6px;
+  padding-right: 4px;
+}
+.row-actions .icon-btn,
+.call-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--accent);
+}
+.row-actions .icon-btn:hover:not(:disabled),
+.call-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+.row-actions .icon-btn:not(.call-btn) {
+  background: transparent;
+  color: var(--muted);
+}
+.row-actions .icon-btn:not(.call-btn):hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ── Bottom navigation: floating glass pill ── */
+@media (max-width: 767px) {
+  .bottom-nav {
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + var(--safe-bottom));
+    height: 66px;
+    padding: 6px;
+    border: 1px solid var(--hairline);
+    border-radius: 24px;
+    background: color-mix(in srgb, var(--panel) 86%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: var(--shadow-lift);
+  }
+  .bottom-nav button {
+    gap: 3px;
+    border-radius: 18px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    transition: background 200ms var(--ease-out), color 200ms var(--ease-out);
+  }
+  .bottom-nav button svg {
+    width: 22px;
+    height: 22px;
+  }
+  .bottom-nav button[aria-current='page'] {
+    color: var(--accent);
+    background: var(--tint);
+  }
+  .bottom-nav .nav-badge {
+    top: 8px;
+    left: calc(50% + 8px);
+  }
+}
+
+/* ── Login ── */
+.ob-card {
+  padding: 36px 26px 24px;
+  border-radius: 26px;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-lift);
+}
+.ob-input-wrap input,
+.ob-pw-wrap input {
+  min-height: 52px;
+  border-radius: 14px;
+}
+.ob-submit {
+  min-height: 52px;
+  border-radius: 14px;
+  font-weight: 650;
+}
+.ob-divider {
+  margin-top: 4px;
+}
+
+/* ── Call log and other empty states ── */
+.empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 0.92rem;
+}
+
+/* ── Dialogs ── */
+.modal {
+  border-radius: var(--radius-lg);
+  border-color: var(--hairline);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.modal-header {
+  padding: 20px 22px 14px;
+}
+.modal-body {
+  padding: 16px 22px 22px;
+}
+.btn {
+  min-height: 46px;
+  border-radius: 14px;
+}
+.btn.small {
+  min-height: 36px;
+  border-radius: 11px;
+}
+
+/* ── Wide screens: keep the contact list to a comfortable reading width ── */
+@media (min-width: 768px) {
+  .cs-toolbar,
+  .cs-list {
+    max-width: 720px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .cs-list {
+    margin-top: 4px;
+    margin-bottom: 16px;
+  }
+}
