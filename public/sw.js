@@ -62,12 +62,141 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return; // CDN, signaling, push relay…
 
+  // Shared files: <scope>files/<id>[?t | ?download], served from the files cache (see serveFile).
+  if (url.pathname.startsWith(filesPrefix())) {
+    event.respondWith(serveFile(req, url));
+    return;
+  }
+
   if (req.mode === 'navigate') {
     event.respondWith(networkFirstPage(req));
     return;
   }
   event.respondWith(cacheFirst(req));
 });
+
+// ── shared files ────────────────────────────────────────────────────────────
+// Cache layout and keys are defined in src/files/store.ts. The worker has no DOM, so it never
+// makes thumbnails or reads media metadata: it only serves what the page has put in the cache,
+// and asks the page to fetch what is missing.
+const FILES_CACHE = 'files_cache'; // not "meshcall-*", so the activate cleanup above leaves it alone
+const FILE_ID_RE = /^[0-9a-f]{64}_\d+$/;
+const FILE_MISS_TIMEOUT_MS = 4500;
+
+const filesPrefix = () => new URL('files/', self.registration.scope).pathname;
+
+async function readJsonFrom(cache, key) {
+  const res = await cache.match(key);
+  if (!res) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask the page to fetch a file (or its thumbnail) over the chunked protocol. Resolves true only if
+ * the page says it succeeded; a silent or late page counts as a miss.
+ */
+function askPageToFetch(id, kind) {
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(
+    (clients) =>
+      new Promise((resolve) => {
+        const client = clients[0];
+        if (!client) return resolve(false);
+        const channel = new MessageChannel();
+        const timer = setTimeout(() => resolve(false), FILE_MISS_TIMEOUT_MS);
+        channel.port1.onmessage = (e) => {
+          clearTimeout(timer);
+          resolve(!!(e.data && e.data.ok === true));
+        };
+        client.postMessage({ type: 'files:fetch', id, kind }, [channel.port2]);
+      }),
+  );
+}
+
+// Mirrors parseRange in src/files/pure.ts. Keep the two in sync.
+function parseRangeSW(header, size) {
+  if (!header || !header.startsWith('bytes=') || header.includes(',')) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  if (size <= 0) return 'unsatisfiable';
+  if (m[1] === '') {
+    const n = Number(m[2]);
+    if (n === 0) return 'unsatisfiable';
+    return { start: Math.max(0, size - n), end: size - 1 };
+  }
+  const start = Number(m[1]);
+  if (start >= size) return 'unsatisfiable';
+  const end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  if (end < start) return 'unsatisfiable';
+  return { start, end };
+}
+
+async function serveFile(req, url) {
+  const id = url.pathname.slice(filesPrefix().length);
+  if (!FILE_ID_RE.test(id)) return new Response('bad file id', { status: 400 });
+
+  const cache = await caches.open(FILES_CACHE);
+  const settings = await readJsonFrom(cache, 'files/_settings');
+  if (!settings) return new Response('files not configured', { status: 503 });
+  // Storage off: pass straight through to the server. Nothing is written to the cache.
+  if (!settings.storable) return passThrough(req, url, id, settings.base);
+
+  const thumb = url.searchParams.has('t');
+  const key = thumb ? `files/${id}_thumbnail` : `files/${id}`;
+  let hit = await cache.match(key);
+  if (!hit) {
+    // Miss: the page fetches it. Only a confirmed success is followed by a cache read, and the read is checked again.
+    const ok = await askPageToFetch(id, thumb ? 'thumb' : 'file');
+    if (ok) hit = await cache.match(key);
+    if (!hit) return thumb ? defaultIcon() : new Response('file not available', { status: 504 });
+  }
+
+  const blob = await hit.blob();
+  if (blob.size === 0) return thumb ? defaultIcon() : new Response('file not available', { status: 504 });
+  const type = hit.headers.get('Content-Type') || 'application/octet-stream';
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400' };
+
+  if (url.searchParams.has('download')) {
+    const meta = await readJsonFrom(cache, `files/${id}_metadata`);
+    const name = (meta && meta.name) || id;
+    headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
+  }
+
+  if (thumb) return new Response(blob, { headers: { ...headers, 'Content-Length': String(blob.size) } });
+
+  const range = parseRangeSW(req.headers.get('Range'), blob.size);
+  if (range === 'unsatisfiable') {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${blob.size}` } });
+  }
+  if (range) {
+    const part = blob.slice(range.start, range.end + 1, type);
+    return new Response(part, {
+      status: 206,
+      headers: { ...headers, 'Content-Range': `bytes ${range.start}-${range.end}/${blob.size}`, 'Content-Length': String(part.size) },
+    });
+  }
+  return new Response(blob, { headers: { ...headers, 'Content-Length': String(blob.size) } });
+}
+
+async function passThrough(req, url, id, base) {
+  if (!base) return new Response('files not configured', { status: 503 });
+  const init = req.headers.get('Range') ? { headers: { Range: req.headers.get('Range') } } : undefined;
+  try {
+    return await fetch(`${String(base).replace(/\/+$/, '')}/files/${id}${url.search}`, init);
+  } catch {
+    return new Response('offline', { status: 503 });
+  }
+}
+
+function defaultIcon() {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="12" fill="#2a2f3a"/>' +
+    '<path d="M30 20h26l12 12v44H30z" fill="none" stroke="#9aa4b2" stroke-width="4"/><path d="M56 20v12h12" fill="none" stroke="#9aa4b2" stroke-width="4"/></svg>';
+  return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' } });
+}
 
 async function networkFirstPage(req) {
   try {
