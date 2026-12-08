@@ -25,6 +25,7 @@ import { withTimeout } from './core/async';
 import { isNative, native } from './native/native';
 import { createLogger } from './core/logger';
 import { WebRTCManager } from './webrtc/WebRTCManager';
+import { attachFileBridge, configureFiles } from './files';
 
 /** Composition root – every service is created once here and injected explicitly. */
 export interface AppContext {
@@ -80,6 +81,9 @@ export function createApp(): AppContext {
   pwa.listenForInstall(); // as early as possible – beforeinstallprompt can fire right after load
   const dms = new DirectMessageService(signaling, identity, presence, push);
   const files = new FileTransferService(signaling, config);
+  // Server copy of shared files (voip/files on the server). Follows the live server URL and login token.
+  void configureFiles({ base: () => config.serverUrl, token: () => identity.token || null, storable: true, project: 'voip' });
+  attachFileBridge();
   files.authorize = (fileId, peerId) => dms.sharedWith(fileId, peerId);
   const links = new DeviceLinkService(signaling, identity);
   calls.isLinked = (id) => links.isLinked(id);

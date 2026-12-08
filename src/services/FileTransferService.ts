@@ -4,6 +4,7 @@ import { createLogger } from '../core/logger';
 import type { AppConfig } from '../config';
 import type { FileMeta, SignalingMessage } from '../types/signaling';
 import { blobStore } from './BlobStore';
+import { Files } from '../files';
 import type { SignalingService } from './SignalingService';
 
 const log = createLogger('File');
@@ -75,6 +76,11 @@ export class FileTransferService {
     await blobStore.put(meta.id, file);
     this.urls.set(meta.id, URL.createObjectURL(file));
     this.events.emit('change', undefined);
+    // Also keep a copy on the server (voip/files). Runs in the background: the peer-to-peer send is unaffected.
+    Files.upload(file).then(
+      (id) => log.info('stored on server', id),
+      (e: unknown) => log.warn('server upload failed', e instanceof Error ? e.message : e),
+    );
     return meta;
   }
 

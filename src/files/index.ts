@@ -19,8 +19,8 @@ import { hashBlob } from './hash';
 import { FileStore, type StoredMeta } from './store';
 
 export interface FilesConfig {
-  /** Server base URL, e.g. https://example.test (no trailing slash needed). */
-  base: string;
+  /** Server base URL, or a function returning it (the tunnel URL can change while the app runs). */
+  base: string | (() => string);
   /** Returns the current auth token; called when the connection is opened. */
   token: () => string | null;
   /** false: nothing is cached; the worker passes requests straight to the server. */
@@ -36,7 +36,13 @@ export const store = new FileStore();
 
 let cfg: FilesConfig | null = null;
 let socket: Socket | null = null;
+let socketBase = '';
 let channel: Channel | null = null;
+
+const baseUrl = (): string => {
+  const b = cfg?.base;
+  return (typeof b === 'function' ? b() : b ?? '').replace(/\/+$/, '');
+};
 
 export async function configureFiles(next: FilesConfig): Promise<void> {
   cfg = next;
@@ -44,13 +50,19 @@ export async function configureFiles(next: FilesConfig): Promise<void> {
   socket = null;
   channel?.close();
   channel = null;
-  await store.setStorable(next.storable, next.base);
+  await store.setStorable(next.storable, baseUrl());
 }
 
+/** One connection per server URL. If the tunnel URL moved, the next request reconnects to the new one. */
 function getChannel(): Channel {
   if (!cfg) throw new Error('files not configured');
-  if (!channel) {
-    socket = io(cfg.base, {
+  const base = baseUrl();
+  if (!base) throw new Error('no server URL yet');
+  if (!channel || socketBase !== base) {
+    channel?.close();
+    socket?.close();
+    socketBase = base;
+    socket = io(base, {
       path: '/files-io',
       auth: { token: cfg.token(), project: project() },
       transports: ['websocket', 'polling'],
@@ -71,6 +83,7 @@ export const Files = {
    * server's offset.
    */
   async upload(file: File, onProgress?: (sent: number, total: number) => void): Promise<string> {
+    if (!cfg?.token()) throw new Error('not signed in: file not uploaded');
     const id = await hashBlob(file);
     const name = sanitizeName(file.name);
     const mime = file.type || 'application/octet-stream';
