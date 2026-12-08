@@ -26,7 +26,11 @@ export interface FilesConfig {
   /** false: nothing is cached; the worker passes requests straight to the server. */
   storable: boolean;
   chunkKb?: number;
+  /** Server folder for this app's files: 'voip' (MeshCall) or 'family'. Default 'voip'. */
+  project?: string;
 }
+
+const project = () => cfg?.project ?? 'voip';
 
 export const store = new FileStore();
 
@@ -48,7 +52,7 @@ function getChannel(): Channel {
   if (!channel) {
     socket = io(cfg.base, {
       path: '/files-io',
-      auth: { token: cfg.token() },
+      auth: { token: cfg.token(), project: project() },
       transports: ['websocket', 'polling'],
     });
     channel = new Channel(socketTransport(socket as unknown as SocketLike));
@@ -79,6 +83,7 @@ export const Files = {
   /** A URL on this app's origin. The service worker answers it from the cache, or fetches on a miss. */
   url(id: string, opts: { thumbnail?: boolean; download?: boolean } = {}): string {
     const u = new URL(`files/${id}`, document.baseURI);
+    u.searchParams.set('project', project());
     if (opts.thumbnail) u.searchParams.set('t', '');
     if (opts.download) u.searchParams.set('download', '');
     if (!store.isStorable() && cfg) {
